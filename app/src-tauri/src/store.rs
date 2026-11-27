@@ -62,24 +62,32 @@ impl Store {
         Ok(())
     }
 
-    pub async fn create_conversation(&self, provider: ProviderKind) -> AppResult<Conversation> {
-        let now = now_ms();
-        let conversation = Conversation {
-            id: new_id(),
-            title: DEFAULT_TITLE.into(),
-            provider,
-            created_at: now,
-            updated_at: now,
-        };
-        sqlx::query("INSERT INTO conversations (id, title, provider, created_at, updated_at) VALUES (?, ?, ?, ?, ?)")
+    pub async fn create_conversation(&self, provider: ProviderKind, model: Option<String>) -> AppResult<Conversation> {
+        let mut conn = self.pool.acquire().await?;
+        insert_conversation(&mut conn, provider, model, DEFAULT_TITLE).await
+    }
+
+    /// Creates a conversation that continues an existing provider session.
+    pub async fn import_session(&self, provider: ProviderKind, session_id: &str, title: &str) -> AppResult<Conversation> {
+        let mut tx = self.pool.begin().await?;
+        let conversation = insert_conversation(&mut tx, provider, None, title).await?;
+        sqlx::query("INSERT INTO provider_bindings (conversation_id, provider, provider_session_id, created_at) VALUES (?, ?, ?, ?)")
             .bind(&conversation.id)
-            .bind(&conversation.title)
-            .bind(conversation.provider)
+            .bind(provider)
+            .bind(session_id)
             .bind(conversation.created_at)
-            .bind(conversation.updated_at)
-            .execute(&self.pool)
+            .execute(&mut *tx)
             .await?;
+        tx.commit().await?;
         Ok(conversation)
+    }
+
+    pub async fn conversation(&self, conversation_id: &str) -> AppResult<Conversation> {
+        sqlx::query_as("SELECT * FROM conversations WHERE id = ?")
+            .bind(conversation_id)
+            .fetch_optional(&self.pool)
+            .await?
+            .ok_or_else(|| AppError::NotFound(format!("conversation {conversation_id}")))
     }
 
     pub async fn list_conversations(&self) -> AppResult<Vec<Conversation>> {
@@ -89,11 +97,7 @@ impl Store {
     }
 
     pub async fn conversation_detail(&self, conversation_id: &str) -> AppResult<ConversationDetail> {
-        let conversation: Conversation = sqlx::query_as("SELECT * FROM conversations WHERE id = ?")
-            .bind(conversation_id)
-            .fetch_optional(&self.pool)
-            .await?
-            .ok_or_else(|| AppError::NotFound(format!("conversation {conversation_id}")))?;
+        let conversation = self.conversation(conversation_id).await?;
         let messages = sqlx::query_as("SELECT * FROM messages WHERE conversation_id = ? ORDER BY created_at, id")
             .bind(conversation_id)
             .fetch_all(&self.pool)
@@ -249,6 +253,26 @@ impl Store {
         .await?;
         Ok(())
     }
+}
+
+async fn insert_conversation(
+    conn: &mut sqlx::SqliteConnection,
+    provider: ProviderKind,
+    model: Option<String>,
+    title: &str,
+) -> AppResult<Conversation> {
+    let now = now_ms();
+    let conversation = Conversation { id: new_id(), title: title.to_owned(), provider, model, created_at: now, updated_at: now };
+    sqlx::query("INSERT INTO conversations (id, title, provider, model, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)")
+        .bind(&conversation.id)
+        .bind(&conversation.title)
+        .bind(conversation.provider)
+        .bind(&conversation.model)
+        .bind(conversation.created_at)
+        .bind(conversation.updated_at)
+        .execute(conn)
+        .await?;
+    Ok(conversation)
 }
 
 async fn insert_message(tx: &mut sqlx::SqliteConnection, message: &Message) -> AppResult<()> {

@@ -56,6 +56,14 @@ fn spawn_fake(script: Script, signed_in: bool) -> (RpcClient, Fake) {
                 "initialize" => vec![json!({ "id": id, "result": {} })],
                 "account/read" => vec![json!({ "id": id, "result": { "account": account } })],
                 "config/read" => vec![json!({ "id": id, "result": { "config": { "mcp_servers": { "notes": {}, "db": {} } } } })],
+                "thread/list" => vec![json!({ "id": id, "result": { "data": [
+                    { "id": "cli-thread", "preview": "Fix the parser", "cwd": "/Users/me/repo", "updatedAt": 1_700_000_000 },
+                    { "id": "app-thread", "preview": "Own thread", "cwd": "/tmp/workspace", "updatedAt": 1_700_000_100 },
+                ] } })],
+                "model/list" => vec![json!({ "id": id, "result": { "data": [
+                    { "id": "m-default", "displayName": "Default", "isDefault": true, "hidden": false },
+                    { "id": "m-hidden", "displayName": "Hidden", "isDefault": false, "hidden": true },
+                ] } })],
                 "thread/start" | "thread/resume" => vec![json!({ "id": id, "result": { "thread": { "id": THREAD } } })],
                 "turn/interrupt" => vec![
                     json!({ "id": id, "result": {} }),
@@ -103,21 +111,23 @@ async fn connected(script: Script) -> (Connection, Fake) {
 #[tokio::test]
 async fn streams_only_this_threads_deltas_and_completes() {
     let (connection, fake) = connected(Script::StreamAndComplete).await;
-    let thread = connection.ensure_thread(None).await.unwrap();
+    let thread = connection.ensure_thread(None, None).await.unwrap();
     let mut reply = String::new();
     let outcome = connection
-        .run_turn(&thread, "hi", "message-7", |delta| reply.push_str(delta), &CancellationToken::new())
+        .run_turn(&thread, Some("model-x"), "hi", "message-7", |delta| reply.push_str(delta), &CancellationToken::new())
         .await;
 
     assert_eq!(outcome, Ok(ProviderOutcome::Completed));
     assert_eq!(reply, "Hello");
-    assert_eq!(fake.request("turn/start").await["params"]["clientUserMessageId"], "message-7");
+    let turn = &fake.request("turn/start").await["params"];
+    assert_eq!(turn["clientUserMessageId"], "message-7");
+    assert_eq!(turn["model"], "model-x");
 }
 
 #[tokio::test]
 async fn threads_start_locked_down_with_every_configured_mcp_server_disabled() {
     let (connection, fake) = connected(Script::StreamAndComplete).await;
-    connection.ensure_thread(None).await.unwrap();
+    connection.ensure_thread(None, None).await.unwrap();
 
     let params = &fake.request("thread/start").await["params"];
     assert_eq!(params["sandbox"], "read-only");
@@ -128,8 +138,8 @@ async fn threads_start_locked_down_with_every_configured_mcp_server_disabled() {
 #[tokio::test]
 async fn known_thread_is_resumed_once_per_connection() {
     let (connection, fake) = connected(Script::StreamAndComplete).await;
-    connection.ensure_thread(Some(THREAD)).await.unwrap();
-    connection.ensure_thread(Some(THREAD)).await.unwrap();
+    connection.ensure_thread(Some(THREAD), None).await.unwrap();
+    connection.ensure_thread(Some(THREAD), None).await.unwrap();
 
     let resumes = fake.methods().await.iter().filter(|m| *m == "thread/resume").count();
     assert_eq!(resumes, 1);
@@ -139,14 +149,14 @@ async fn known_thread_is_resumed_once_per_connection() {
 #[tokio::test]
 async fn connection_lost_before_ack_is_delivery_unknown() {
     let (connection, _fake) = connected(Script::CloseBeforeAck).await;
-    let outcome = connection.run_turn(THREAD, "hi", "m", |_| {}, &CancellationToken::new()).await;
+    let outcome = connection.run_turn(THREAD, None, "hi", "m", |_| {}, &CancellationToken::new()).await;
     assert!(matches!(outcome, Err(ProviderError::DeliveryUnknown(_))));
 }
 
 #[tokio::test]
 async fn mcp_activity_interrupts_and_fails_the_turn() {
     let (connection, fake) = connected(Script::StartMcpServer).await;
-    let outcome = connection.run_turn(THREAD, "hi", "m", |_| {}, &CancellationToken::new()).await;
+    let outcome = connection.run_turn(THREAD, None, "hi", "m", |_| {}, &CancellationToken::new()).await;
 
     assert!(matches!(outcome, Err(ProviderError::Failed(message)) if message.contains("disabled capability")));
     assert!(fake.methods().await.contains(&"turn/interrupt".to_owned()));
@@ -157,7 +167,7 @@ async fn approval_requests_are_declined() {
     let (connection, fake) = connected(Script::AskForApproval).await;
     let cancel = CancellationToken::new();
     cancel.cancel();
-    let outcome = connection.run_turn(THREAD, "hi", "m", |_| {}, &cancel).await;
+    let outcome = connection.run_turn(THREAD, None, "hi", "m", |_| {}, &cancel).await;
 
     assert_eq!(outcome, Ok(ProviderOutcome::Canceled));
     let replies = fake.received.lock().await.clone();
@@ -178,20 +188,44 @@ async fn signed_out_account_is_reported() {
 async fn live_codex_text_turn_and_resume() {
     let workspace = std::env::temp_dir().join("copilot-live-codex");
     let connection = connect(workspace.clone()).await.unwrap();
-    let thread = connection.ensure_thread(None).await.unwrap();
+    let thread = connection.ensure_thread(None, None).await.unwrap();
     let outcome = connection
-        .run_turn(&thread, "Remember the synthetic word QUARTZ-LYNX-12. Reply only OK.", "live-1", |_| {}, &CancellationToken::new())
+        .run_turn(&thread, None, "Remember the synthetic word QUARTZ-LYNX-12. Reply only OK.", "live-1", |_| {}, &CancellationToken::new())
         .await;
     assert_eq!(outcome, Ok(ProviderOutcome::Completed));
     drop(connection);
 
     let resumed = connect(workspace).await.unwrap();
-    resumed.ensure_thread(Some(&thread)).await.unwrap();
+    resumed.ensure_thread(Some(&thread), None).await.unwrap();
     let mut reply = String::new();
     let outcome = resumed
-        .run_turn(&thread, "What was the synthetic word? Reply with it only.", "live-2", |d| reply.push_str(d), &CancellationToken::new())
+        .run_turn(&thread, None, "What was the synthetic word? Reply with it only.", "live-2", |d| reply.push_str(d), &CancellationToken::new())
         .await;
     assert_eq!(outcome, Ok(ProviderOutcome::Completed));
     assert!(reply.contains("QUARTZ-LYNX-12"), "reply was {reply:?}");
     println!("LIVE_THREAD_ID {thread}");
+}
+
+#[tokio::test]
+async fn lists_external_sessions_and_visible_models() {
+    let (connection, _fake) = connected(Script::StreamAndComplete).await;
+
+    let sessions = connection.list_threads().await.unwrap();
+    let ids: Vec<&str> = sessions.iter().map(|s| s.id.as_str()).collect();
+    assert_eq!(ids, ["cli-thread"]);
+    assert_eq!(sessions[0].updated_at, 1_700_000_000_000);
+
+    let models = connection.list_models().await.unwrap();
+    assert_eq!(models.len(), 1);
+    assert!(models[0].is_default);
+}
+
+#[tokio::test]
+#[ignore = "needs a signed-in Codex CLI and network"]
+async fn live_codex_lists_sessions_and_models() {
+    let connection = connect(std::env::temp_dir().join("copilot-live-codex")).await.unwrap();
+    let models = connection.list_models().await.unwrap();
+    let sessions = connection.list_threads().await.unwrap();
+    println!("LIVE models={} default={:?} sessions={}", models.len(), models.iter().find(|m| m.is_default).map(|m| &m.id), sessions.len());
+    assert!(!models.is_empty());
 }

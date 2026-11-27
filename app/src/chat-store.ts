@@ -7,6 +7,8 @@ import {
   type Conversation,
   type ConversationDetail,
   type ProviderKind,
+  type ProviderModel,
+  type ProviderSession,
   type TurnEvent,
 } from "./bindings";
 import { reduceStreaming, type Streaming } from "./streaming";
@@ -17,7 +19,15 @@ type ChatState = {
   streaming: Streaming | null;
   error: string | null;
   provider: ProviderKind;
-  setProvider: (provider: ProviderKind) => void;
+  /** `null` uses the provider's configured default model. */
+  model: string | null;
+  models: ProviderModel[];
+  sessions: ProviderSession[] | null;
+  setProvider: (provider: ProviderKind) => Promise<void>;
+  setModel: (model: string | null) => void;
+  loadSessions: () => Promise<void>;
+  closeSessions: () => void;
+  importSession: (session: ProviderSession) => Promise<void>;
   load: () => Promise<void>;
   open: (conversationId: string) => Promise<void>;
   createConversation: () => Promise<void>;
@@ -59,13 +69,38 @@ export const useChat = create<ChatState>()((set, get) => {
     streaming: null,
     error: null,
     provider: PROVIDER_KINDS[0],
+    model: null,
+    models: [],
+    sessions: null,
 
-    setProvider: (provider) => set({ provider }),
+    setProvider: (provider) =>
+      guarded(async () => {
+        set({ provider, model: null, models: [], sessions: null });
+        const models = await commands.listModels(provider);
+        if (get().provider === provider) set({ models });
+      }),
+
+    setModel: (model) => set({ model }),
+
+    loadSessions: () =>
+      guarded(async () => {
+        set({ sessions: await commands.listProviderSessions(get().provider) });
+      }),
+
+    closeSessions: () => set({ sessions: null }),
+
+    importSession: (session) =>
+      guarded(async () => {
+        const conversation = await commands.importProviderSession(get().provider, session.id, session.title);
+        set({ conversations: [conversation, ...get().conversations], sessions: null });
+        await get().open(conversation.id);
+      }),
 
     load: () =>
       guarded(async () => {
         const conversations = await commands.listConversations();
         set({ conversations });
+        void get().setProvider(get().provider);
         const first = conversations[0];
         if (first) await get().open(first.id);
       }),
@@ -78,7 +113,7 @@ export const useChat = create<ChatState>()((set, get) => {
 
     createConversation: () =>
       guarded(async () => {
-        const conversation = await commands.createConversation(get().provider);
+        const conversation = await commands.createConversation(get().provider, get().model);
         set({ conversations: [conversation, ...get().conversations] });
         await get().open(conversation.id);
       }),

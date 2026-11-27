@@ -2,7 +2,8 @@ use tauri::{ipc::Channel, State};
 
 use crate::{
     error::AppResult,
-    model::{Conversation, ConversationDetail, ProviderKind, SubmittedTurn, TurnEvent},
+    error::AppError,
+    model::{Conversation, ConversationDetail, ProviderKind, ProviderModel, ProviderSession, SubmittedTurn, TurnEvent},
     turns::Turns,
 };
 
@@ -14,8 +15,36 @@ pub async fn list_conversations(turns: State<'_, Turns>) -> AppResult<Vec<Conver
 
 #[tauri::command]
 #[specta::specta]
-pub async fn create_conversation(turns: State<'_, Turns>, provider: ProviderKind) -> AppResult<Conversation> {
-    turns.store().create_conversation(provider).await
+pub async fn create_conversation(
+    turns: State<'_, Turns>,
+    provider: ProviderKind,
+    model: Option<String>,
+) -> AppResult<Conversation> {
+    turns.store().create_conversation(provider, model).await
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn list_provider_sessions(turns: State<'_, Turns>, provider: ProviderKind) -> AppResult<Vec<ProviderSession>> {
+    turns.providers().list_sessions(provider).await.map_err(|e| AppError::Provider(e.to_string()))
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn list_models(turns: State<'_, Turns>, provider: ProviderKind) -> AppResult<Vec<ProviderModel>> {
+    turns.providers().list_models(provider).await.map_err(|e| AppError::Provider(e.to_string()))
+}
+
+/// Continues a session from the provider's own client; earlier history stays with the provider.
+#[tauri::command]
+#[specta::specta]
+pub async fn import_provider_session(
+    turns: State<'_, Turns>,
+    provider: ProviderKind,
+    session_id: String,
+    title: String,
+) -> AppResult<Conversation> {
+    turns.store().import_session(provider, &session_id, &title).await
 }
 
 #[tauri::command]

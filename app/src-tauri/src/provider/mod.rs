@@ -6,7 +6,7 @@ use std::path::PathBuf;
 
 use tokio_util::sync::CancellationToken;
 
-use crate::model::ProviderKind;
+use crate::model::{ProviderKind, ProviderModel, ProviderSession};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ProviderOutcome {
@@ -23,6 +23,7 @@ pub enum ProviderError {
 }
 
 pub struct TurnInput<'a> {
+    pub model: Option<&'a str>,
     pub prompt: &'a str,
     pub client_message_id: &'a str,
 }
@@ -37,12 +38,17 @@ impl Providers {
     }
 
     /// Returns the provider session to bind, starting or resuming it as needed. `None` means the provider has no sessions.
-    pub async fn ensure_session(&self, provider: ProviderKind, existing: Option<&str>) -> Result<Option<String>, ProviderError> {
+    pub async fn ensure_session(
+        &self,
+        provider: ProviderKind,
+        existing: Option<&str>,
+        model: Option<&str>,
+    ) -> Result<Option<String>, ProviderError> {
         match provider {
             ProviderKind::Fixture => Ok(None),
             ProviderKind::Codex => {
                 let connection = self.codex.connection().await?;
-                Ok(Some(connection.ensure_thread(existing).await?))
+                Ok(Some(connection.ensure_thread(existing, model).await?))
             }
         }
     }
@@ -59,9 +65,31 @@ impl Providers {
             (ProviderKind::Fixture, _) => fixture::run(input.prompt, on_delta, cancel).await,
             (ProviderKind::Codex, Some(thread_id)) => {
                 let connection = self.codex.connection().await?;
-                connection.run_turn(thread_id, input.prompt, input.client_message_id, on_delta, cancel).await
+                connection.run_turn(thread_id, input.model, input.prompt, input.client_message_id, on_delta, cancel).await
             }
             (ProviderKind::Codex, None) => Err(ProviderError::Failed("Codex turn has no thread".into())),
+        }
+    }
+
+    pub async fn list_sessions(&self, provider: ProviderKind) -> Result<Vec<ProviderSession>, ProviderError> {
+        match provider {
+            ProviderKind::Fixture => Ok(Vec::new()),
+            ProviderKind::Codex => self.codex.connection().await?.list_threads().await,
+        }
+    }
+
+    pub async fn list_models(&self, provider: ProviderKind) -> Result<Vec<ProviderModel>, ProviderError> {
+        match provider {
+            ProviderKind::Fixture => Ok(Vec::new()),
+            ProviderKind::Codex => self.codex.connection().await?.list_models().await,
+        }
+    }
+}
+
+impl std::fmt::Display for ProviderError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Failed(message) | Self::DeliveryUnknown(message) => f.write_str(message),
         }
     }
 }

@@ -45,6 +45,8 @@ pub struct Conversation {
     pub id: String,
     pub title: String,
     pub provider: ProviderKind,
+    /// `None` uses the provider's configured default.
+    pub model: Option<String>,
     pub created_at: i64,
     pub updated_at: i64,
 }
@@ -86,6 +88,24 @@ pub struct ConversationDetail {
 pub enum TurnEvent {
     Delta { text: String },
     Finished { attempt: TurnAttempt, assistant_message: Option<Message> },
+}
+
+/// A session that exists in the provider's own client and can be continued here.
+#[derive(Debug, Clone, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ProviderSession {
+    pub id: String,
+    pub title: String,
+    pub cwd: String,
+    pub updated_at: i64,
+}
+
+#[derive(Debug, Clone, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ProviderModel {
+    pub id: String,
+    pub display_name: String,
+    pub is_default: bool,
 }
 
 #[derive(Debug, Clone, Serialize, specta::Type)]

@@ -7,10 +7,14 @@ import * as __TAURI_EVENT from "@tauri-apps/api/event";
 /** Commands */
 export const commands = {
 	listConversations: (options?: InvokeOptions) => __TAURI_INVOKE<Conversation[]>("list_conversations", undefined, options),
-	createConversation: (provider: ProviderKind, options?: InvokeOptions) => __TAURI_INVOKE<Conversation>("create_conversation", { provider }, options),
+	createConversation: (provider: ProviderKind, model: string | null, options?: InvokeOptions) => __TAURI_INVOKE<Conversation>("create_conversation", { provider, model }, options),
 	getConversation: (conversationId: string, options?: InvokeOptions) => __TAURI_INVOKE<ConversationDetail>("get_conversation", { conversationId }, options),
 	submitTurn: (conversationId: string, text: string, onEvent: Channel<TurnEvent>, options?: InvokeOptions) => __TAURI_INVOKE<SubmittedTurn>("submit_turn", { conversationId, text, onEvent }, options),
 	cancelTurn: (attemptId: string, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("cancel_turn", { attemptId }, options),
+	listProviderSessions: (provider: ProviderKind, options?: InvokeOptions) => __TAURI_INVOKE<ProviderSession[]>("list_provider_sessions", { provider }, options),
+	listModels: (provider: ProviderKind, options?: InvokeOptions) => __TAURI_INVOKE<ProviderModel[]>("list_models", { provider }, options),
+	/**  Continues a session from the provider's own client; earlier history stays with the provider. */
+	importProviderSession: (provider: ProviderKind, sessionId: string, title: string, options?: InvokeOptions) => __TAURI_INVOKE<Conversation>("import_provider_session", { provider, sessionId, title }, options),
 	shortcutStatus: (options?: InvokeOptions) => __TAURI_INVOKE<ShortcutStatus[]>("shortcut_status", undefined, options),
 	getSettings: (options?: InvokeOptions) => __TAURI_INVOKE<Settings>("get_settings", undefined, options),
 	updateSettings: (settings: Settings, options?: InvokeOptions) => __TAURI_INVOKE<Settings>("update_settings", { settings }, options),
@@ -26,12 +30,14 @@ export const events = {
 export const PROVIDER_KINDS = ["codex","fixture"] as const;
 
 /* Types */
-export type AppError = { kind: "notFound"; message: string } | { kind: "invalidInput"; message: string } | { kind: "database"; message: string };
+export type AppError = { kind: "notFound"; message: string } | { kind: "invalidInput"; message: string } | { kind: "database"; message: string } | { kind: "provider"; message: string };
 
 export type Conversation = {
 	id: string,
 	title: string,
 	provider: ProviderKind,
+	/**  `None` uses the provider's configured default. */
+	model: string | null,
 	createdAt: number,
 	updatedAt: number,
 };
@@ -51,6 +57,20 @@ export type Message = {
 };
 
 export type ProviderKind = "fixture" | "codex";
+
+export type ProviderModel = {
+	id: string,
+	displayName: string,
+	isDefault: boolean,
+};
+
+/**  A session that exists in the provider's own client and can be continued here. */
+export type ProviderSession = {
+	id: string,
+	title: string,
+	cwd: string,
+	updatedAt: number,
+};
 
 export type Role = "user" | "assistant";
 

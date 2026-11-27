@@ -9,6 +9,8 @@ pub enum AppError {
     InvalidInput(String),
     #[error("database error: {0}")]
     Database(String),
+    #[error("{0}")]
+    Provider(String),
 }
 
 impl From<sqlx::Error> for AppError {

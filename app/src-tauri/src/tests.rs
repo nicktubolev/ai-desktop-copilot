@@ -35,7 +35,7 @@ async fn finished(mut rx: mpsc::UnboundedReceiver<TurnEvent>) -> (String, TurnEv
 #[tokio::test]
 async fn completed_turn_persists_user_and_assistant_messages() {
     let turns = Turns::new(memory_store().await, Providers::new(std::env::temp_dir()));
-    let conversation = turns.store().create_conversation(ProviderKind::Fixture).await.unwrap();
+    let conversation = turns.store().create_conversation(ProviderKind::Fixture, None).await.unwrap();
     let (_, rx) = submit(&turns, &conversation.id, "hello there").await;
 
     let (streamed, event) = finished(rx).await;
@@ -52,7 +52,7 @@ async fn completed_turn_persists_user_and_assistant_messages() {
 #[tokio::test]
 async fn cancel_keeps_partial_reply_and_marks_canceled() {
     let turns = Turns::new(memory_store().await, Providers::new(std::env::temp_dir()));
-    let conversation = turns.store().create_conversation(ProviderKind::Fixture).await.unwrap();
+    let conversation = turns.store().create_conversation(ProviderKind::Fixture, None).await.unwrap();
     let (attempt_id, mut rx) = submit(&turns, &conversation.id, "a reasonably long prompt for streaming").await;
 
     let first = rx.recv().await.unwrap();
@@ -70,7 +70,7 @@ async fn cancel_keeps_partial_reply_and_marks_canceled() {
 #[tokio::test]
 async fn provider_failure_marks_failed_without_assistant_message() {
     let turns = Turns::new(memory_store().await, Providers::new(std::env::temp_dir()));
-    let conversation = turns.store().create_conversation(ProviderKind::Fixture).await.unwrap();
+    let conversation = turns.store().create_conversation(ProviderKind::Fixture, None).await.unwrap();
     let (_, rx) = submit(&turns, &conversation.id, FIXTURE_FAILURE_MARKER).await;
 
     let (_, event) = finished(rx).await;
@@ -83,7 +83,7 @@ async fn provider_failure_marks_failed_without_assistant_message() {
 #[tokio::test]
 async fn second_turn_is_rejected_while_one_is_running() {
     let turns = Turns::new(memory_store().await, Providers::new(std::env::temp_dir()));
-    let conversation = turns.store().create_conversation(ProviderKind::Fixture).await.unwrap();
+    let conversation = turns.store().create_conversation(ProviderKind::Fixture, None).await.unwrap();
     let (_, rx) = submit(&turns, &conversation.id, "first").await;
 
     let second = turns.submit(&conversation.id, "second", |_| {}).await;
@@ -98,7 +98,7 @@ async fn reopening_marks_unfinished_turns_as_unknown_delivery() {
     let path = dir.join("copilot.db");
 
     let store = Store::open(&path).await.unwrap();
-    let conversation = store.create_conversation(ProviderKind::Fixture).await.unwrap();
+    let conversation = store.create_conversation(ProviderKind::Fixture, None).await.unwrap();
     let (_, attempt) = store.begin_turn(&conversation.id, "sent before a crash").await.unwrap();
     drop(store);
 
@@ -112,7 +112,7 @@ async fn reopening_marks_unfinished_turns_as_unknown_delivery() {
 #[tokio::test]
 async fn events_arrive_in_order_with_finished_last() {
     let turns = Turns::new(memory_store().await, Providers::new(std::env::temp_dir()));
-    let conversation = turns.store().create_conversation(ProviderKind::Fixture).await.unwrap();
+    let conversation = turns.store().create_conversation(ProviderKind::Fixture, None).await.unwrap();
     let log = Arc::new(Mutex::new(Vec::new()));
     let sink = log.clone();
     turns
@@ -145,4 +145,14 @@ async fn settings_default_off_and_persist() {
     let enabled = crate::settings::Settings { hide_from_screen_sharing: true };
     store.save_settings(&enabled).await.unwrap();
     assert_eq!(store.settings().await.unwrap(), enabled);
+}
+
+#[tokio::test]
+async fn imported_session_is_bound_before_the_first_turn() {
+    let store = memory_store().await;
+    let conversation = store.import_session(ProviderKind::Codex, "thread-from-cli", "Earlier CLI work").await.unwrap();
+
+    assert_eq!(conversation.title, "Earlier CLI work");
+    let bound = store.provider_session(&conversation.id, ProviderKind::Codex).await.unwrap();
+    assert_eq!(bound.as_deref(), Some("thread-from-cli"));
 }

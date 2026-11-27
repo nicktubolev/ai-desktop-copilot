@@ -78,6 +78,10 @@ function Sidebar() {
   const createConversation = useChat((s) => s.createConversation);
   const provider = useChat((s) => s.provider);
   const setProvider = useChat((s) => s.setProvider);
+  const model = useChat((s) => s.model);
+  const models = useChat((s) => s.models);
+  const setModel = useChat((s) => s.setModel);
+  const loadSessions = useChat((s) => s.loadSessions);
 
   return (
     <aside className="flex w-56 shrink-0 flex-col border-r border-neutral-200 dark:border-neutral-800">
@@ -85,7 +89,7 @@ function Sidebar() {
         aria-label="Provider for new conversations"
         className="mx-2 mt-2 rounded-md border border-neutral-300 bg-transparent px-2 py-1 text-sm dark:border-neutral-700"
         value={provider}
-        onChange={(event) => setProvider(event.target.value as ProviderKind)}
+        onChange={(event) => void setProvider(event.target.value as ProviderKind)}
       >
         {PROVIDER_KINDS.map((kind) => (
           <option key={kind} value={kind}>
@@ -93,12 +97,34 @@ function Sidebar() {
           </option>
         ))}
       </select>
+      {models.length > 0 && (
+        <select
+          aria-label="Model for new conversations"
+          className="mx-2 mt-2 rounded-md border border-neutral-300 bg-transparent px-2 py-1 text-sm dark:border-neutral-700"
+          value={model ?? ""}
+          onChange={(event) => setModel(event.target.value || null)}
+        >
+          <option value="">Default model</option>
+          {models.map((option) => (
+            <option key={option.id} value={option.id}>
+              {option.displayName}
+              {option.isDefault ? " (default)" : ""}
+            </option>
+          ))}
+        </select>
+      )}
       <button
         className="m-2 rounded-md bg-neutral-900 px-3 py-1.5 text-sm text-white dark:bg-neutral-100 dark:text-neutral-900"
         onClick={() => void createConversation()}
       >
         New conversation
       </button>
+      {provider !== "fixture" && (
+        <button className="mx-2 mb-2 text-left text-xs text-blue-600 underline" onClick={() => void loadSessions()}>
+          Continue a {providerLabel[provider]} session…
+        </button>
+      )}
+      <SessionPicker />
       <nav className="flex-1 overflow-y-auto">
         {conversations.map((conversation) => (
           <button
@@ -114,6 +140,33 @@ function Sidebar() {
       </nav>
       <ShareHidingToggle />
     </aside>
+  );
+}
+
+function SessionPicker() {
+  const sessions = useChat((s) => s.sessions);
+  const importSession = useChat((s) => s.importSession);
+  const closeSessions = useChat((s) => s.closeSessions);
+  if (sessions === null) return null;
+  return (
+    <div className="mx-2 mb-2 max-h-64 overflow-y-auto rounded-md border border-neutral-300 text-xs dark:border-neutral-700">
+      <div className="flex justify-between px-2 py-1 text-neutral-500">
+        <span>{sessions.length === 0 ? "No sessions found" : "Pick a session to continue"}</span>
+        <button onClick={closeSessions}>Close</button>
+      </div>
+      {sessions.map((session) => (
+        <button
+          key={session.id}
+          className="block w-full px-2 py-1 text-left hover:bg-neutral-100 dark:hover:bg-neutral-800"
+          onClick={() => void importSession(session)}
+        >
+          <span className="block truncate">{session.title}</span>
+          <span className="block truncate text-neutral-500">
+            {new Date(session.updatedAt).toLocaleString()} · {session.cwd}
+          </span>
+        </button>
+      ))}
+    </div>
   );
 }
 
@@ -172,7 +225,9 @@ function Conversation() {
 
   return (
     <div className="flex-1 space-y-3 overflow-y-auto p-4">
-      <div className="text-xs text-neutral-500">{providerLabel[detail.conversation.provider]}</div>
+      <div className="text-xs text-neutral-500">
+        {providerLabel[detail.conversation.provider]} · {detail.conversation.model ?? "default model"}
+      </div>
       {detail.messages.map((message) => (
         <MessageView key={message.id} message={message} attempt={attemptByUserMessage.get(message.id)} />
       ))}

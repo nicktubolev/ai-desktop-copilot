@@ -158,6 +158,13 @@ Probe: Tauri 2 app bundle (`CopilotProbe.app`, 4 MB) linking a Swift static libr
 - **Pending check:** whether macOS 26.4 capture through ScreenCaptureKit respects `sharingType = .none`. The probe app supports it (`PROBE_PROTECT`, `PROBE_NO_WINDOW`, `PROBE_HOLD_SECONDS`): run one protected copy and capture from a second. Deferred to the final test pass because each probe rebuild resets its Screen Recording grant.
 - Not yet: configurable bindings with conflict checks against reserved system shortcuts, always-on-top toggle, theme, focus behavior, restoring onto a visible display after a monitor is removed, ⌘⇧S/⌘⇧Space (they belong to capture and recording in Phase 2).
 
+## Phase 1 slice 4 — session picker and models (2026-11-27)
+
+- "Continue a Codex session…" lists `thread/list` results (excluding the app's own threads, identified by its workspace cwd) and imports one as a conversation already bound to that thread; the next turn resumes it. Earlier history stays with Codex and is not copied locally.
+- New conversations can pick a model from `model/list` (hidden models filtered) or keep the provider default; the choice is stored per conversation and passed to `thread/start`/`turn/start`.
+- Checks run: `cargo test` 17 passed (fake-server listing/model tests, import binding test); live `live_codex_lists_sessions_and_models` saw 10 models (default `gpt-6.2-sol`) and 50 sessions; `pnpm typecheck`, `pnpm test`, `pnpm build`.
+- Not yet: showing the provider's earlier history for an imported session (`thread/read`), refreshing external activity (FR-08 P1).
+
 ## Assessment of the requirements
 
 The spec is careful about authorization, data boundaries and delivery semantics, and those parts hold up. Changes proposed (applied to SPEC/PLAN where marked):
@@ -183,4 +190,4 @@ The spec is careful about authorization, data boundaries and delivery semantics,
 
 ## Next handoff
 
-Remaining Phase 0: 0.4 window behaviors and Both mode; 0.5 cancellation, cleanup, VAD gate and `whisper-rs` with Metal; Claude delivery dedupe. These fold into later Phase 1/2 work. Next Phase 1 slice: window and global shortcut behavior (FR-01/02), then resuming an existing CLI session from a picker (FR-08), model selection, and stable code signing. Record each result with date, environment, steps, outcome, evidence and decision. Use **Not yet performed**, **In progress**, **Verified**, **Failed**, or **Blocked**. Keep secrets and captured content out of this file.
+Remaining Phase 0: 0.4 window behaviors and Both mode; 0.5 cancellation, cleanup, VAD gate and `whisper-rs` with Metal; Claude delivery dedupe. These fold into later Phase 1/2 work. Next: Phase 2 screenshot capture into chat (Swift library from the probe, ⌘⇧S, image input to Codex), then audio and transcription. Stable code signing is still open. Record each result with date, environment, steps, outcome, evidence and decision. Use **Not yet performed**, **In progress**, **Verified**, **Failed**, or **Blocked**. Keep secrets and captured content out of this file.

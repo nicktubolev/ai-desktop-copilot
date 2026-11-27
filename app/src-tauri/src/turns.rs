@@ -31,6 +31,10 @@ impl Turns {
         &self.store
     }
 
+    pub fn providers(&self) -> &Providers {
+        &self.providers
+    }
+
     /// Persists the turn, then streams it in the background; `emit` receives deltas and one final `Finished`.
     pub async fn submit(
         &self,
@@ -96,12 +100,14 @@ impl Turns {
         on_delta: impl FnMut(&str),
     ) -> Result<ProviderOutcome, ProviderError> {
         let stored = |error: AppError| ProviderError::Failed(error.to_string());
+        let conversation = self.store.conversation(&attempt.conversation_id).await.map_err(stored)?;
+        let model = conversation.model.as_deref();
         let existing = self.store.provider_session(&attempt.conversation_id, attempt.provider).await.map_err(stored)?;
-        let session = self.providers.ensure_session(attempt.provider, existing.as_deref()).await?;
+        let session = self.providers.ensure_session(attempt.provider, existing.as_deref(), model).await?;
         if let Some(session) = session.as_deref().filter(|s| existing.as_deref() != Some(*s)) {
             self.store.bind_provider_session(&attempt.conversation_id, attempt.provider, session).await.map_err(stored)?;
         }
-        let input = TurnInput { prompt: &user_message.content, client_message_id: &user_message.id };
+        let input = TurnInput { model, prompt: &user_message.content, client_message_id: &user_message.id };
         self.providers.run_turn(attempt.provider, session.as_deref(), input, on_delta, cancel).await
     }
 

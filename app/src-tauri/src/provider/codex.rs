@@ -18,6 +18,7 @@ use super::{
     rpc::{self, RpcClient, RpcError},
     ProviderError, ProviderOutcome,
 };
+use crate::model::{ProviderModel, ProviderSession};
 
 /// Lockdown flags were verified against this release line only; other versions are refused until re-probed.
 const VERIFIED_VERSION_PREFIX: &str = "codex-cli 0.169.";
@@ -84,8 +85,9 @@ impl Connection {
         Ok(Self { rpc, mcp_overrides: Value::Object(mcp_overrides), workspace, loaded_threads: Mutex::default(), _child: child })
     }
 
-    fn thread_params(&self) -> Value {
+    fn thread_params(&self, model: Option<&str>) -> Value {
         json!({
+            "model": model,
             "cwd": self.workspace,
             "sandbox": "read-only",
             "approvalPolicy": "never",
@@ -94,8 +96,8 @@ impl Connection {
         })
     }
 
-    pub async fn ensure_thread(&self, existing: Option<&str>) -> Result<String, ProviderError> {
-        let mut params = self.thread_params();
+    pub async fn ensure_thread(&self, existing: Option<&str>, model: Option<&str>) -> Result<String, ProviderError> {
+        let mut params = self.thread_params(model);
         let thread_id = match existing {
             Some(id) if self.loaded_threads.lock().await.contains(id) => return Ok(id.to_owned()),
             Some(id) => {
@@ -120,6 +122,7 @@ impl Connection {
     pub async fn run_turn(
         &self,
         thread_id: &str,
+        model: Option<&str>,
         prompt: &str,
         client_message_id: &str,
         mut on_delta: impl FnMut(&str),
@@ -130,6 +133,7 @@ impl Connection {
             "threadId": thread_id,
             "input": [{ "type": "text", "text": prompt }],
             "clientUserMessageId": client_message_id,
+            "model": model,
         });
         let turn_id = match self.rpc.request("turn/start", params).await {
             Ok(started) => started.pointer("/turn/id").and_then(Value::as_str).unwrap_or_default().to_owned(),
@@ -180,6 +184,43 @@ impl Connection {
                 _ => {}
             }
         }
+    }
+
+    /// Sessions from the user's own Codex clients; the app's own threads are already in its history.
+    pub async fn list_threads(&self) -> Result<Vec<ProviderSession>, ProviderError> {
+        let listed = self.rpc.request("thread/list", json!({ "limit": 50 })).await.map_err(startup_error)?;
+        let threads = listed.get("data").and_then(Value::as_array).cloned().unwrap_or_default();
+        let own_cwd = self.workspace.to_string_lossy();
+        Ok(threads
+            .iter()
+            .filter(|thread| thread.get("cwd").and_then(Value::as_str) != Some(own_cwd.as_ref()))
+            .filter_map(|thread| {
+                let text = |key: &str| thread.get(key).and_then(Value::as_str).filter(|s| !s.is_empty());
+                Some(ProviderSession {
+                    id: text("id")?.to_owned(),
+                    title: text("name").or_else(|| text("preview")).unwrap_or("Untitled session").chars().take(80).collect(),
+                    cwd: text("cwd").unwrap_or_default().to_owned(),
+                    updated_at: thread.get("updatedAt").and_then(Value::as_i64).unwrap_or_default() * 1000,
+                })
+            })
+            .collect())
+    }
+
+    pub async fn list_models(&self) -> Result<Vec<ProviderModel>, ProviderError> {
+        let listed = self.rpc.request("model/list", json!({})).await.map_err(startup_error)?;
+        let models = listed.get("data").and_then(Value::as_array).cloned().unwrap_or_default();
+        Ok(models
+            .iter()
+            .filter(|model| !model.get("hidden").and_then(Value::as_bool).unwrap_or(false))
+            .filter_map(|model| {
+                let id = model.get("id").and_then(Value::as_str)?.to_owned();
+                Some(ProviderModel {
+                    display_name: model.get("displayName").and_then(Value::as_str).unwrap_or(&id).to_owned(),
+                    is_default: model.get("isDefault").and_then(Value::as_bool).unwrap_or(false),
+                    id,
+                })
+            })
+            .collect())
     }
 
     async fn interrupt(&self, thread_id: &str, turn_id: &str) {
