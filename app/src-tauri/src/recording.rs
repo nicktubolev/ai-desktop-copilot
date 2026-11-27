@@ -1,4 +1,4 @@
-//! Records one audio source at a time, then transcribes it locally. Audio never leaves the Mac; only a transcript is sent.
+//! Records the microphone, system audio, or both mixed, then transcribes locally. Audio never leaves the Mac; only a transcript is sent.
 use std::{path::PathBuf, sync::Mutex, time::Duration};
 
 use serde::{Deserialize, Serialize};
@@ -24,17 +24,20 @@ const SILENCE_PEAK: f64 = 0.01;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub enum RecordingSource {
+    /// Microphone and system audio mixed into one track.
+    Both,
     System,
     Microphone,
 }
 
 impl RecordingSource {
-    pub const ALL: [Self; 2] = [Self::System, Self::Microphone];
+    pub const ALL: [Self; 3] = [Self::Both, Self::System, Self::Microphone];
 
     fn swift_code(self) -> Int {
         match self {
             Self::System => 0,
             Self::Microphone => 1,
+            Self::Both => 2,
         }
     }
 }
@@ -134,7 +137,7 @@ pub async fn start_recording(
 ) -> AppResult<()> {
     turns.store().conversation(&conversation_id).await?;
     let settings: Settings = turns.store().settings().await?;
-    let raw = audio_dir(&app)?.join(format!("{}.caf", uuid::Uuid::now_v7()));
+    let raw = audio_dir(&app)?.join(uuid::Uuid::now_v7().to_string());
     let id = {
         let mut active = recorder.active.lock().expect("recorder poisoned");
         if active.is_some() {

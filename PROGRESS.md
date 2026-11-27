@@ -246,6 +246,12 @@ Probe: Tauri 2 app bundle (`CopilotProbe.app`, 4 MB) linking a Swift static libr
 - `tauri-plugin-window-state` restores the saved position only when a connected display contains it, which covers FR-01's "restore on a visible display".
 - Checks run: `cargo test` 48 passed (validation reasons, default fallback); Vitest 6 passed (accelerator building, modifier-only presses, macOS symbol display); typecheck clean.
 
+## Phase 4 slice 7 — microphone and system audio together (2026-11-27)
+
+- Hand testing showed recording captured only system audio (the old default), so the user's voice was never recorded. A new source, **Mic + system audio**, is now the default. Each source records to its own raw track (`AVAudioEngine` for the microphone, the Core Audio process tap for system audio). On stop, each track is resampled to 16 kHz mono, the tracks are summed with clipping, and one WAV goes to whisper. The microphone starts first so its permission prompt finishes before system audio flows. If either source fails to start, both stop and their files are deleted.
+- The user's saved source was switched from System to Both in their local settings.
+- Checks run: `cargo test` 48 passed, typecheck and Vitest clean, and the signed bundle builds and launches. **Not yet verified by hand:** a Both recording transcribing speech and Mac audio together.
+
 ## Assessment of the requirements
 
 The spec is careful about authorization, data boundaries and delivery semantics, and those parts hold up. Changes proposed (applied to SPEC/PLAN where marked):
@@ -272,7 +278,7 @@ None.
 
 ## Next handoff
 
-Implemented: Phases 1–3 and FR-08 (resume, reconcile, CLI refresh), FR-09, FR-10, FR-11 deletion and cleanup, FR-01 always-on-top and theme, and configurable shortcuts. Remaining roadmap items are P1: opacity, menu bar mode, Both audio mode, vocabulary hints, the medium model, Claude delivery dedupe, and the external-activity warning.
+Implemented: Phases 1–3 and FR-08 (resume, reconcile, CLI refresh), FR-09, FR-10, FR-11 deletion and cleanup, FR-01 always-on-top and theme, and configurable shortcuts. Remaining roadmap items are P1: opacity, menu bar mode, vocabulary hints, the medium model, Claude delivery dedupe, and the external-activity warning.
 
 **Hand test pass (Not yet performed).** Builds are signed with the stable local identity, so permissions granted once persist across rebuilds. Earlier ad-hoc permission entries were reset. Check:
 

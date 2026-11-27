@@ -64,7 +64,7 @@ export const DOCUMENT_EXTENSIONS = ["txt","md","markdown","json","yaml","yml","t
 
 export const PROVIDER_KINDS = ["codex","claude","fixture"] as const;
 
-export const RECORDING_SOURCES = ["system","microphone"] as const;
+export const RECORDING_SOURCES = ["both","system","microphone"] as const;
 
 export const THEMES = ["system","light","dark"] as const;
 
@@ -189,7 +189,9 @@ export type RecordingFinished = { outcome: "transcript"; conversationId: string;
 
 export type RecordingPhase = "idle" | "recording" | "transcribing";
 
-export type RecordingSource = "system" | "microphone";
+export type RecordingSource = 
+/**  Microphone and system audio mixed into one track. */
+"both" | "system" | "microphone";
 
 export type RecordingStatus = {
 	phase: RecordingPhase,

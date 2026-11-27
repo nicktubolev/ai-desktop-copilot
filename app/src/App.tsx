@@ -333,7 +333,7 @@ function ShareHidingToggle({ hidden }: { hidden: boolean }) {
   );
 }
 
-const sourceLabel: Record<RecordingSource, string> = { system: "System audio", microphone: "Microphone" };
+const sourceLabel: Record<RecordingSource, string> = { both: "Mic + system audio", system: "System audio only", microphone: "Microphone only" };
 const languageLabel: Record<TranscriptionLanguage, string> = { auto: "Detect language", en: "English", uk: "Ukrainian", pl: "Polish" };
 
 function formatSeconds(seconds: number) {

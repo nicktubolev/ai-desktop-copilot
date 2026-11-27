@@ -46,7 +46,7 @@ impl Default for Settings {
         Self {
             hide_from_screen_sharing: false,
             auto_submit_screenshots: true,
-            recording_source: RecordingSource::System,
+            recording_source: RecordingSource::Both,
             transcription_language: TranscriptionLanguage::Auto,
             auto_submit_transcripts: true,
             recording_cap_seconds: 300,
