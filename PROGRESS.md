@@ -271,4 +271,16 @@ The spec is careful about authorization, data boundaries and delivery semantics,
 
 ## Next handoff
 
-Remaining Phase 0: 0.4 window behaviors and Both mode; 0.5 cancellation, cleanup, VAD gate and `whisper-rs` with Metal; Claude delivery dedupe. These fold into later Phase 1/2 work. Next: hand test pass across Phases 1–2 (needs a stable signing identity so permissions survive rebuilds), FR-10 is implemented; the remaining roadmap items are P1 (opacity, menu bar mode, Both audio mode, vocabulary hints). FR-11 deletion and cleanup are done; permission recovery is part of the hand test pass. Record each result with date, environment, steps, outcome, evidence and decision. Use **Not yet performed**, **In progress**, **Verified**, **Failed**, or **Blocked**. Keep secrets and captured content out of this file.
+Implemented: Phases 1–3 and FR-08 (resume, reconcile, CLI refresh), FR-09, FR-10, FR-11 deletion and cleanup, FR-01 always-on-top and theme, and configurable shortcuts. Remaining roadmap items are P1: opacity, menu bar mode, Both audio mode, vocabulary hints, the medium model, Claude delivery dedupe, and the external-activity warning.
+
+**Hand test pass (Not yet performed).** Grant permissions once to a single build, or set up a stable signing identity first (open decision 1). Then check:
+
+1. Shortcuts from another focused app: ⌘⇧S, ⌘⇧Space, ⌘⇧H, ⌘⇧N, ⌘⇧X, and a rebound shortcut.
+2. Screen-share exclusion while sharing (and `probes/native` with `PROBE_PROTECT`, `PROBE_NO_WINDOW`, `PROBE_HOLD_SECONDS`).
+3. Screenshot capture, permission denial and recovery; system and microphone recording; transcription.
+4. Codex and Claude turns, cancel, model choice, session picker, Refresh from Codex after a CLI turn, Check with Codex on an unknown-delivery turn.
+5. Project context, document attachments (PDF, DOCX, code), profiles and switching them.
+6. Delete a conversation, discard a draft, always on top, theme, relaunch restoring geometry and settings.
+7. The narrowed capability (`core:event:default`): streaming replies, settings and recording events all still arrive.
+
+Record each result with date, environment, steps, outcome, evidence and decision. Use **Not yet performed**, **In progress**, **Verified**, **Failed**, or **Blocked**. Keep secrets and captured content out of this file.
