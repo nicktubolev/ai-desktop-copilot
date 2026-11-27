@@ -9,10 +9,47 @@ use crate::error::{AppError, AppResult};
 
 const WHISPER_CANDIDATES: &[&str] = &["/opt/homebrew/bin/whisper-cli", "/usr/local/bin/whisper-cli"];
 
-pub const MODEL_FILE: &str = "ggml-base.bin";
-const MODEL_URL: &str = "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.bin";
-const MODEL_SIZE: u64 = 147_951_465;
-const MODEL_SHA256: &str = "60ed5bc3dd14eea856493d334349b405782ddcaf0028d4b5df4088345fba2efe";
+/// Longest vocabulary hint passed to whisper; its prompt window is small and longer hints crowd out context.
+pub const MAX_VOCABULARY_CHARS: usize = 400;
+
+/// Whisper model, each downloaded explicitly and checked against its published size and SHA-256.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub enum SpeechModel {
+    /// Fast; good for clear speech.
+    Base,
+    /// More accurate, especially for Ukrainian and Polish, but several times slower.
+    Medium,
+}
+
+impl SpeechModel {
+    pub const ALL: [Self; 2] = [Self::Base, Self::Medium];
+
+    fn file(self) -> &'static str {
+        match self {
+            Self::Base => "ggml-base.bin",
+            Self::Medium => "ggml-medium.bin",
+        }
+    }
+
+    fn size(self) -> u64 {
+        match self {
+            Self::Base => 147_951_465,
+            Self::Medium => 1_533_763_059,
+        }
+    }
+
+    fn sha256(self) -> &'static str {
+        match self {
+            Self::Base => "60ed5bc3dd14eea856493d334349b405782ddcaf0028d4b5df4088345fba2efe",
+            Self::Medium => "6c14d5adee5f86394037b4e4e8b59f1673b6cee10e3cf0b11bbdbee79c156208",
+        }
+    }
+
+    fn url(self) -> String {
+        format!("https://huggingface.co/ggerganov/whisper.cpp/resolve/main/{}", self.file())
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
@@ -48,22 +85,22 @@ fn whisper_binary() -> Option<&'static Path> {
     WHISPER_CANDIDATES.iter().map(Path::new).find(|path| path.exists())
 }
 
-pub fn status(models_dir: &Path) -> SpeechStatus {
+pub fn status(models_dir: &Path, model: SpeechModel) -> SpeechStatus {
     SpeechStatus {
         whisper_installed: whisper_binary().is_some(),
-        model_installed: models_dir.join(MODEL_FILE).exists(),
-        model_download_bytes: MODEL_SIZE,
+        model_installed: models_dir.join(model.file()).exists(),
+        model_download_bytes: model.size(),
     }
 }
 
 /// Downloads the model to a temporary file and keeps it only if size and SHA-256 match.
-pub async fn download_model(models_dir: &Path) -> AppResult<()> {
+pub async fn download_model(models_dir: &Path, model: SpeechModel) -> AppResult<()> {
     std::fs::create_dir_all(models_dir).map_err(|e| AppError::Speech(e.to_string()))?;
-    let partial = models_dir.join(format!("{MODEL_FILE}.partial"));
+    let partial = models_dir.join(format!("{}.partial", model.file()));
     let downloaded = Command::new("/usr/bin/curl")
         .args(["--fail", "--location", "--silent", "--show-error", "--retry", "3", "--continue-at", "-", "--output"])
         .arg(&partial)
-        .arg(MODEL_URL)
+        .arg(model.url())
         .status()
         .await
         .map_err(|e| AppError::Speech(e.to_string()))?;
@@ -72,7 +109,7 @@ pub async fn download_model(models_dir: &Path) -> AppResult<()> {
     }
     let verified = tokio::task::spawn_blocking({
         let partial = partial.clone();
-        move || verify(&partial)
+        move || verify(&partial, model)
     })
     .await
     .map_err(|e| AppError::Speech(e.to_string()))?;
@@ -80,28 +117,43 @@ pub async fn download_model(models_dir: &Path) -> AppResult<()> {
         let _ = std::fs::remove_file(&partial);
         return Err(AppError::Speech("downloaded model failed its checksum and was deleted".into()));
     }
-    std::fs::rename(&partial, models_dir.join(MODEL_FILE)).map_err(|e| AppError::Speech(e.to_string()))
+    std::fs::rename(&partial, models_dir.join(model.file())).map_err(|e| AppError::Speech(e.to_string()))
 }
 
-fn verify(path: &Path) -> bool {
-    let Ok(bytes) = std::fs::read(path) else { return false };
-    if bytes.len() as u64 != MODEL_SIZE {
+/// Streams the file through SHA-256; the medium model is too large to read into memory.
+fn verify(path: &Path, model: SpeechModel) -> bool {
+    let Ok(mut file) = std::fs::File::open(path) else { return false };
+    if file.metadata().map(|m| m.len()).ok() != Some(model.size()) {
         return false;
     }
-    let digest = Sha256::digest(&bytes);
-    digest.iter().map(|b| format!("{b:02x}")).collect::<String>() == MODEL_SHA256
+    let mut hasher = Sha256::new();
+    if std::io::copy(&mut file, &mut hasher).is_err() {
+        return false;
+    }
+    hasher.finalize().iter().map(|b| format!("{b:02x}")).collect::<String>() == model.sha256()
 }
 
-pub async fn transcribe(models_dir: &Path, wav: &PathBuf, language: TranscriptionLanguage) -> AppResult<String> {
+/// `vocabulary` (names and terms likely to be said) is passed as whisper's initial prompt.
+pub async fn transcribe(
+    models_dir: &Path,
+    model: SpeechModel,
+    wav: &PathBuf,
+    language: TranscriptionLanguage,
+    vocabulary: &str,
+) -> AppResult<String> {
     let binary = whisper_binary().ok_or_else(|| AppError::Speech("whisper.cpp is not installed (brew install whisper-cpp)".into()))?;
-    let model = models_dir.join(MODEL_FILE);
-    if !model.exists() {
-        return Err(AppError::Speech("download the speech model in Settings first".into()));
+    let model_path = models_dir.join(model.file());
+    if !model_path.exists() {
+        return Err(AppError::Speech("download the selected speech model in Settings first".into()));
     }
-    let output = Command::new(binary)
-        .arg("-m")
-        .arg(&model)
-        .args(["-l", language.whisper_code(), "-nt", "-np", "-f"])
+    let mut command = Command::new(binary);
+    command.arg("-m").arg(&model_path).args(["-l", language.whisper_code(), "-nt", "-np"]);
+    let vocabulary: String = vocabulary.trim().chars().take(MAX_VOCABULARY_CHARS).collect();
+    if !vocabulary.is_empty() {
+        command.arg("--prompt").arg(vocabulary);
+    }
+    let output = command
+        .arg("-f")
         .arg(wav)
         .output()
         .await
@@ -120,7 +172,7 @@ mod tests {
     fn truncated_model_fails_verification() {
         let path = std::env::temp_dir().join(format!("partial-{}.bin", uuid::Uuid::now_v7()));
         std::fs::write(&path, b"not a model").unwrap();
-        assert!(!verify(&path));
+        assert!(!verify(&path, SpeechModel::Base));
         std::fs::remove_file(path).ok();
     }
 
@@ -129,7 +181,7 @@ mod tests {
     #[ignore = "needs whisper-cli and probes/whisper/models/ggml-base.bin"]
     async fn transcribes_ukrainian_fixture_offline() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../probes/whisper");
-        let text = transcribe(&root.join("models"), &root.join("fixtures/uk.wav"), TranscriptionLanguage::Auto).await.unwrap();
+        let text = transcribe(&root.join("models"), SpeechModel::Base, &root.join("fixtures/uk.wav"), TranscriptionLanguage::Auto, "Kyiv").await.unwrap();
         assert!(text.contains("Синя Гавань"), "got {text:?}");
     }
 }

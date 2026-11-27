@@ -6,12 +6,15 @@ import {
   commands,
   events,
   PROVIDER_KINDS,
+  MAX_VOCABULARY_CHARS,
   RECORDING_SOURCES,
+  SPEECH_MODELS,
   TRANSCRIPTION_LANGUAGES,
   type Attachment,
   type Conversation as ConversationSummary,
   type Message,
   type RecordingSource,
+  type SpeechModel,
   type TranscriptionLanguage, type ProviderKind, type TurnAttempt, type TurnState } from "./bindings";
 import { SCREENSHOT_PROMPT, useChat } from "./chat-store";
 import { providerLabel } from "./labels";
@@ -265,12 +268,34 @@ function SettingsPanel() {
   );
 }
 
+const speechModelLabel: Record<SpeechModel, string> = { base: "Base (fast)", medium: "Medium (more accurate, slower)" };
+
+/** Saved on blur, so typing does not write settings on every keystroke. */
+function VocabularyField({ saved, onSave }: { saved: string; onSave: (vocabulary: string) => void }) {
+  const [draft, setDraft] = useState(saved);
+  useEffect(() => setDraft(saved), [saved]);
+  return (
+    <label className="block">
+      <span className="text-neutral-500">Names and terms you often say</span>
+      <textarea
+        className="block min-h-12 w-full rounded border border-neutral-300 bg-transparent p-1 dark:border-neutral-700"
+        maxLength={MAX_VOCABULARY_CHARS}
+        placeholder="e.g. Tauri, Zustand, Mykola"
+        value={draft}
+        onChange={(event) => setDraft(event.target.value)}
+        onBlur={() => draft !== saved && onSave(draft)}
+      />
+    </label>
+  );
+}
+
 function SpeechSettings() {
   const settings = useSettings((s) => s.settings);
   const update = useSettings((s) => s.update);
   const speech = useRecording((s) => s.speech);
   const downloading = useRecording((s) => s.downloading);
   const downloadModel = useRecording((s) => s.downloadModel);
+  const refreshSpeech = useRecording((s) => s.refreshSpeech);
   if (!settings) return null;
   const selectClass = "rounded border border-neutral-300 bg-transparent px-1 dark:border-neutral-700";
   return (
@@ -309,6 +334,25 @@ function SpeechSettings() {
         />
         Send transcripts right away (⌘⇧Space)
       </label>
+      <label className="flex items-center gap-2">
+        Model
+        <select
+          aria-label="Speech model"
+          className={selectClass}
+          value={settings.speechModel}
+          onChange={(event) => {
+            const speechModel = SPEECH_MODELS.find((model) => model === event.target.value) ?? "base";
+            void update({ speechModel }).then(() => refreshSpeech());
+          }}
+        >
+          {SPEECH_MODELS.map((model) => (
+            <option key={model} value={model}>
+              {speechModelLabel[model]}
+            </option>
+          ))}
+        </select>
+      </label>
+      <VocabularyField saved={settings.transcriptionVocabulary} onSave={(transcriptionVocabulary) => void update({ transcriptionVocabulary })} />
       <span className="block text-neutral-500">Audio stays on this Mac; only the transcript is sent.</span>
       {speech && !speech.whisperInstalled && <span className="block text-amber-700">Install whisper.cpp: brew install whisper-cpp</span>}
       {speech && !speech.modelInstalled && (

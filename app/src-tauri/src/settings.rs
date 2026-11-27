@@ -6,7 +6,7 @@ use crate::{
     error::{AppError, AppResult},
     recording::RecordingSource,
     shortcuts::{self, default_bindings, ShortcutBinding, MAIN_WINDOW},
-    speech::TranscriptionLanguage,
+    speech::{SpeechModel, TranscriptionLanguage, MAX_VOCABULARY_CHARS},
     turns::Turns,
 };
 
@@ -19,6 +19,9 @@ pub struct Settings {
     pub auto_submit_screenshots: bool,
     pub recording_source: RecordingSource,
     pub transcription_language: TranscriptionLanguage,
+    pub speech_model: SpeechModel,
+    /// Names and terms likely to be said, given to whisper as a hint.
+    pub transcription_vocabulary: String,
     /// Sends a successful transcript right away instead of placing it in the composer for review.
     pub auto_submit_transcripts: bool,
     /// Recording stops automatically after this many seconds.
@@ -52,6 +55,8 @@ impl Default for Settings {
             auto_submit_screenshots: true,
             recording_source: RecordingSource::Both,
             transcription_language: TranscriptionLanguage::Auto,
+            speech_model: SpeechModel::Base,
+            transcription_vocabulary: String::new(),
             auto_submit_transcripts: true,
             recording_cap_seconds: 300,
             always_on_top: false,
@@ -84,6 +89,7 @@ pub fn apply(app: &AppHandle, settings: &Settings) {
 pub async fn save(app: &AppHandle, mut settings: Settings) -> AppResult<Settings> {
     settings.shortcuts = shortcuts::effective(&settings.shortcuts);
     settings.window_opacity = settings.window_opacity.clamp(MIN_WINDOW_OPACITY, 100);
+    settings.transcription_vocabulary = settings.transcription_vocabulary.chars().take(MAX_VOCABULARY_CHARS).collect();
     shortcuts::validate(&settings.shortcuts).map_err(AppError::InvalidInput)?;
     let store = app.state::<Turns>().store().clone();
     let previous = store.settings().await?;

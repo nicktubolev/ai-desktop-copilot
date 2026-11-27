@@ -258,6 +258,12 @@ Probe: Tauri 2 app bundle (`CopilotProbe.app`, 4 MB) linking a Swift static libr
 - **Menu bar icon** is always present, with Show, New conversation and Quit. **Menu bar only** hides the Dock icon (`set_dock_visibility`) while the window and shortcuts keep working.
 - Checks run: `cargo test` 48 passed, typecheck and Vitest clean, and the signed bundle builds and launches. Not yet verified by hand: the translucent background, the menu bar menu, and hiding the Dock icon.
 
+## Phase 4 slice 9 — speech model choice and vocabulary hints (2026-11-27)
+
+- Settings offer **Base** (default, 148 MB) or **Medium** (1.5 GB, more accurate, slower). Each downloads explicitly and is kept only if its size and SHA-256 match the values published in the Hugging Face LFS pointer (the base values matched the ones verified in Phase 0.5). Verification now streams the file instead of reading it into memory.
+- **Names and terms you often say** (up to 400 characters) are passed to whisper as `--prompt`, which biases spelling toward them.
+- Checks run: `cargo test` 48 passed; the live Ukrainian fixture still transcribes with a vocabulary hint; typecheck and Vitest clean. Not yet verified: downloading and using the medium model.
+
 ## Assessment of the requirements
 
 The spec is careful about authorization, data boundaries and delivery semantics, and those parts hold up. Changes proposed (applied to SPEC/PLAN where marked):
@@ -284,7 +290,7 @@ None.
 
 ## Next handoff
 
-Implemented: Phases 1–3 and FR-08 (resume, reconcile, CLI refresh), FR-09, FR-10, FR-11 deletion and cleanup, FR-01 always-on-top and theme, and configurable shortcuts. Remaining roadmap items are P1: vocabulary hints, the medium model, Claude delivery dedupe, and the external-activity warning.
+Implemented: Phases 1–3 and FR-08 (resume, reconcile, CLI refresh), FR-09, FR-10, FR-11 deletion and cleanup, FR-01 always-on-top and theme, and configurable shortcuts. Remaining roadmap items are P1: Claude delivery dedupe, and the external-activity warning.
 
 **Hand test pass (Not yet performed).** Builds are signed with the stable local identity, so permissions granted once persist across rebuilds. Earlier ad-hoc permission entries were reset. Check:
 

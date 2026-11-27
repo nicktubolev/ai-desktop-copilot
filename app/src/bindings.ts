@@ -62,11 +62,15 @@ export const events = {
 /* Constants */
 export const DOCUMENT_EXTENSIONS = ["txt","md","markdown","json","yaml","yml","toml","csv","log","xml","html","css","sql","sh","rs","ts","tsx","js","jsx","mjs","py","go","java","kt","swift","c","h","cpp","hpp","cs","rb","php","pdf","docx","rtf"] as const;
 
+export const MAX_VOCABULARY_CHARS = 400 as const;
+
 export const MIN_WINDOW_OPACITY = 30 as const;
 
 export const PROVIDER_KINDS = ["codex","claude","fixture"] as const;
 
 export const RECORDING_SOURCES = ["both","system","microphone"] as const;
+
+export const SPEECH_MODELS = ["base","medium"] as const;
 
 export const THEMES = ["system","light","dark"] as const;
 
@@ -212,6 +216,9 @@ export type Settings = {
 	autoSubmitScreenshots: boolean,
 	recordingSource: RecordingSource,
 	transcriptionLanguage: TranscriptionLanguage,
+	speechModel: SpeechModel,
+	/**  Names and terms likely to be said, given to whisper as a hint. */
+	transcriptionVocabulary: string,
 	/**  Sends a successful transcript right away instead of placing it in the composer for review. */
 	autoSubmitTranscripts: boolean,
 	/**  Recording stops automatically after this many seconds. */
@@ -244,6 +251,13 @@ export type ShortcutStatus = {
 export type ShortcutTriggered = {
 	action: ShortcutAction,
 };
+
+/**  Whisper model, each downloaded explicitly and checked against its published size and SHA-256. */
+export type SpeechModel = 
+/**  Fast; good for clear speech. */
+"base" | 
+/**  More accurate, especially for Ukrainian and Polish, but several times slower. */
+"medium";
 
 export type SpeechStatus = {
 	whisperInstalled: boolean,

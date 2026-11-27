@@ -246,7 +246,7 @@ async fn transcribe_recording(
         let _ = std::fs::remove_file(&wav);
         return Ok(RecordingFinished::Silent { conversation_id });
     }
-    let transcript = speech::transcribe(&models_dir(app)?, &wav, settings.transcription_language).await;
+    let transcript = speech::transcribe(&models_dir(app)?, settings.speech_model, &wav, settings.transcription_language, &settings.transcription_vocabulary).await;
     let _ = std::fs::remove_file(&wav);
     let text = transcript?;
     if text.is_empty() {
@@ -257,16 +257,18 @@ async fn transcribe_recording(
 
 #[tauri::command]
 #[specta::specta]
-pub fn speech_status(app: AppHandle) -> AppResult<speech::SpeechStatus> {
-    Ok(speech::status(&models_dir(&app)?))
+pub async fn speech_status(app: AppHandle, turns: State<'_, Turns>) -> AppResult<speech::SpeechStatus> {
+    let model = turns.store().settings().await?.speech_model;
+    Ok(speech::status(&models_dir(&app)?, model))
 }
 
 #[tauri::command]
 #[specta::specta]
-pub async fn download_speech_model(app: AppHandle) -> AppResult<speech::SpeechStatus> {
+pub async fn download_speech_model(app: AppHandle, turns: State<'_, Turns>) -> AppResult<speech::SpeechStatus> {
+    let model = turns.store().settings().await?.speech_model;
     let dir = models_dir(&app)?;
-    speech::download_model(&dir).await?;
-    Ok(speech::status(&dir))
+    speech::download_model(&dir, model).await?;
+    Ok(speech::status(&dir, model))
 }
 
 /// Deletes audio left behind by a crash or forced quit.
