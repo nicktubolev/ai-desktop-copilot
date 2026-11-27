@@ -4,6 +4,7 @@ use tokio::sync::Mutex;
 use tokio_util::sync::CancellationToken;
 
 use crate::{
+    context,
     error::{AppError, AppResult},
     model::{Message, SubmittedTurn, TurnAttempt, TurnEvent, TurnState},
     provider::{ProviderError, ProviderOutcome, Providers, TurnInput},
@@ -108,11 +109,23 @@ impl Turns {
         if let Some(session) = session.as_deref().filter(|s| existing.as_deref() != Some(*s)) {
             self.store.bind_provider_session(&attempt.conversation_id, attempt.provider, session).await.map_err(stored)?;
         }
+        let prompt = match conversation.project_id.as_deref() {
+            Some(project_id) => {
+                let project = self.store.project(project_id).await.map_err(stored)?;
+                let question = user_message.content.clone();
+                let retrieved = tokio::task::spawn_blocking(move || context::retrieve(std::path::Path::new(&project.root_path), &question))
+                    .await
+                    .map_err(|e| ProviderError::Failed(e.to_string()))?;
+                self.store.set_context_references(&attempt.id, &retrieved.references).await.map_err(stored)?;
+                context::prompt_with_context(&retrieved, &user_message.content)
+            }
+            None => user_message.content.clone(),
+        };
         let images: Vec<String> =
             self.store.message_attachments(&user_message.id).await.map_err(stored)?.into_iter().map(|a| a.path).collect();
         let input = TurnInput {
             model,
-            prompt: &user_message.content,
+            prompt: &prompt,
             images: &images,
             client_message_id: &user_message.id,
             new_session: existing.is_none(),

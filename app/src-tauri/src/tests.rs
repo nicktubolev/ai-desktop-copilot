@@ -185,3 +185,26 @@ async fn settings_saved_before_a_field_existed_keep_its_default() {
     assert!(settings.hide_from_screen_sharing);
     assert!(settings.auto_submit_screenshots);
 }
+
+#[tokio::test]
+async fn project_turns_record_which_files_were_sent() {
+    let root = std::env::temp_dir().join(format!("project-{}", uuid::Uuid::now_v7()));
+    std::fs::create_dir_all(root.join("src")).unwrap();
+    std::fs::write(root.join("src/billing.rs"), "fn charge_invoice() {}\n").unwrap();
+    let root = root.canonicalize().unwrap();
+
+    let turns = Turns::new(memory_store().await, Providers::new(std::env::temp_dir()));
+    let project = turns.store().add_project("demo", &root.to_string_lossy()).await.unwrap();
+    let conversation = turns.store().create_conversation(ProviderKind::Fixture, None).await.unwrap();
+    turns.store().set_conversation_project(&conversation.id, Some(&project.id)).await.unwrap();
+
+    let (_, rx) = submit(&turns, &conversation.id, "where do we charge an invoice?").await;
+    let (streamed, event) = finished(rx).await;
+    let TurnEvent::Finished { attempt, .. } = event else { unreachable!() };
+    assert_eq!(attempt.context_references.iter().map(|r| r.path.as_str()).collect::<Vec<_>>(), ["src/billing.rs"]);
+    assert!(streamed.contains("project-context"), "fixture echoes the prompt it received");
+
+    let stored = turns.store().conversation_detail(&conversation.id).await.unwrap();
+    assert_eq!(stored.messages[0].content, "where do we charge an invoice?");
+    std::fs::remove_dir_all(root).ok();
+}

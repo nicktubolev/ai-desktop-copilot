@@ -1,4 +1,5 @@
 import { Channel } from "@tauri-apps/api/core";
+import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { useSettings } from "./settings-store";
 import { create } from "zustand";
 import {
@@ -7,6 +8,7 @@ import {
   type AppError,
   type Conversation,
   type ConversationDetail,
+  type Project,
   type ProviderKind,
   type ProviderModel,
   type ProviderSession,
@@ -22,6 +24,9 @@ type ChatState = {
   /** Composer text, shared so a transcript can be placed there for review. */
   draft: string;
   setDraft: (draft: string) => void;
+  projects: Project[];
+  addProject: () => Promise<void>;
+  setProject: (projectId: string | null) => Promise<void>;
   provider: ProviderKind;
   /** `null` uses the provider's configured default model. */
   model: string | null;
@@ -78,6 +83,24 @@ export const useChat = create<ChatState>()((set, get) => {
     streaming: null,
     error: null,
     draft: "",
+    projects: [],
+
+    addProject: () =>
+      guarded(async () => {
+        const path = await openDialog({ directory: true, title: "Choose a project folder (read-only)" });
+        if (typeof path !== "string") return;
+        const project = await commands.addProject(path);
+        set({ projects: await commands.listProjects() });
+        await get().setProject(project.id);
+      }),
+
+    setProject: (projectId) =>
+      guarded(async () => {
+        const conversationId = get().detail?.conversation.id;
+        if (!conversationId) return;
+        await commands.setConversationProject(conversationId, projectId);
+        await refresh(conversationId);
+      }),
     setDraft: (draft) => set({ draft }),
     provider: PROVIDER_KINDS[0],
     model: null,
@@ -109,8 +132,8 @@ export const useChat = create<ChatState>()((set, get) => {
 
     load: () =>
       guarded(async () => {
-        const conversations = await commands.listConversations();
-        set({ conversations });
+        const [conversations, projects] = await Promise.all([commands.listConversations(), commands.listProjects()]);
+        set({ conversations, projects });
         void get().setProvider(get().provider);
         const first = conversations[0];
         if (first) await get().open(first.id);

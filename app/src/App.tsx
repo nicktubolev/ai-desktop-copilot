@@ -365,8 +365,11 @@ function Conversation() {
 
   return (
     <div className="flex-1 space-y-3 overflow-y-auto p-4">
-      <div className="text-xs text-neutral-500">
-        {providerLabel[detail.conversation.provider]} · {detail.conversation.model ?? "default model"}
+      <div className="flex items-center gap-2 text-xs text-neutral-500">
+        <span>
+          {providerLabel[detail.conversation.provider]} · {detail.conversation.model ?? "default model"}
+        </span>
+        <ProjectPicker projectId={detail.conversation.projectId} />
       </div>
       {detail.messages.map((message) => (
         <MessageView
@@ -384,6 +387,35 @@ function Conversation() {
 
 type MessageViewProps = { message: Message; attempt: TurnAttempt | undefined; attachments: Attachment[] };
 
+const ADD_PROJECT = "__add__";
+
+function ProjectPicker({ projectId }: { projectId: string | null }) {
+  const projects = useChat((s) => s.projects);
+  const setProject = useChat((s) => s.setProject);
+  const addProject = useChat((s) => s.addProject);
+  return (
+    <select
+      aria-label="Project context"
+      title="Read-only project files quoted into answers"
+      className="rounded border border-neutral-300 bg-transparent px-1 dark:border-neutral-700"
+      value={projectId ?? ""}
+      onChange={(event) => {
+        const value = event.target.value;
+        if (value === ADD_PROJECT) void addProject();
+        else void setProject(value || null);
+      }}
+    >
+      <option value="">No project</option>
+      {projects.map((project) => (
+        <option key={project.id} value={project.id} title={project.rootPath}>
+          {project.name}
+        </option>
+      ))}
+      <option value={ADD_PROJECT}>Add project…</option>
+    </select>
+  );
+}
+
 function MessageView({ message, attempt, attachments }: MessageViewProps) {
   const submit = useChat((s) => s.submit);
   const notice = attempt && stateNotice[attempt.state];
@@ -392,6 +424,11 @@ function MessageView({ message, attempt, attachments }: MessageViewProps) {
     <div>
       {attachments.length > 0 && <Thumbnails attachments={attachments} align="end" />}
       <Bubble role={message.role} content={message.content} />
+      {attempt && attempt.contextReferences.length > 0 && (
+        <div className="mt-1 text-right text-xs text-neutral-500" title="Project excerpts sent with this message">
+          Sent context: {attempt.contextReferences.map((r) => `${r.path}:${r.startLine}-${r.endLine}`).join(", ")}
+        </div>
+      )}
       {notice && (
         <div className="mt-1 flex justify-end gap-2 text-xs text-neutral-500">
           <span>{notice}</span>

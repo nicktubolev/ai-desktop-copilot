@@ -11,7 +11,7 @@ use sqlx::{
 use crate::{
     error::{AppError, AppResult},
     settings::Settings,
-    model::{Attachment, AttachmentKind, Conversation, ConversationDetail, Message, ProviderKind, Role, TurnAttempt, TurnState},
+    model::{Attachment, AttachmentKind, ContextReference, Conversation, Project, ConversationDetail, Message, ProviderKind, Role, TurnAttempt, TurnState},
 };
 
 pub fn now_ms() -> i64 {
@@ -188,6 +188,7 @@ impl Store {
             provider: conversation.provider,
             state: TurnState::Pending,
             error: None,
+            context_references: Vec::new(),
             created_at: now,
             updated_at: now,
         };
@@ -215,6 +216,49 @@ impl Store {
         touch_conversation(&mut tx, &conversation.id, now).await?;
         tx.commit().await?;
         Ok((message, attempt))
+    }
+
+    pub async fn set_context_references(&self, attempt_id: &str, references: &[ContextReference]) -> AppResult<()> {
+        sqlx::query("UPDATE turn_attempts SET context_references = ? WHERE id = ?")
+            .bind(sqlx::types::Json(references))
+            .bind(attempt_id)
+            .execute(&self.pool)
+            .await?;
+        Ok(())
+    }
+
+    pub async fn add_project(&self, name: &str, root_path: &str) -> AppResult<Project> {
+        let project = Project { id: new_id(), name: name.to_owned(), root_path: root_path.to_owned(), created_at: now_ms() };
+        sqlx::query("INSERT INTO projects (id, name, root_path, created_at) VALUES (?, ?, ?, ?) ON CONFLICT (root_path) DO NOTHING")
+            .bind(&project.id)
+            .bind(&project.name)
+            .bind(&project.root_path)
+            .bind(project.created_at)
+            .execute(&self.pool)
+            .await?;
+        Ok(sqlx::query_as("SELECT * FROM projects WHERE root_path = ?").bind(root_path).fetch_one(&self.pool).await?)
+    }
+
+    pub async fn list_projects(&self) -> AppResult<Vec<Project>> {
+        Ok(sqlx::query_as("SELECT * FROM projects ORDER BY name").fetch_all(&self.pool).await?)
+    }
+
+    pub async fn project(&self, project_id: &str) -> AppResult<Project> {
+        sqlx::query_as("SELECT * FROM projects WHERE id = ?")
+            .bind(project_id)
+            .fetch_optional(&self.pool)
+            .await?
+            .ok_or_else(|| AppError::NotFound(format!("project {project_id}")))
+    }
+
+    pub async fn remove_project(&self, project_id: &str) -> AppResult<()> {
+        sqlx::query("DELETE FROM projects WHERE id = ?").bind(project_id).execute(&self.pool).await?;
+        Ok(())
+    }
+
+    pub async fn set_conversation_project(&self, conversation_id: &str, project_id: Option<&str>) -> AppResult<Conversation> {
+        sqlx::query("UPDATE conversations SET project_id = ? WHERE id = ?").bind(project_id).bind(conversation_id).execute(&self.pool).await?;
+        self.conversation(conversation_id).await
     }
 
     pub async fn set_turn_state(&self, attempt_id: &str, state: TurnState) -> AppResult<()> {
@@ -324,7 +368,7 @@ async fn insert_conversation(
     title: &str,
 ) -> AppResult<Conversation> {
     let now = now_ms();
-    let conversation = Conversation { id: new_id(), title: title.to_owned(), provider, model, created_at: now, updated_at: now };
+    let conversation = Conversation { id: new_id(), title: title.to_owned(), provider, model, project_id: None, created_at: now, updated_at: now };
     sqlx::query("INSERT INTO conversations (id, title, provider, model, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)")
         .bind(&conversation.id)
         .bind(&conversation.title)

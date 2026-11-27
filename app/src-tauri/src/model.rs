@@ -1,5 +1,7 @@
 use serde::{Deserialize, Serialize};
 
+pub use crate::context::ContextReference;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type, sqlx::Type)]
 #[serde(rename_all = "camelCase")]
 #[sqlx(type_name = "TEXT", rename_all = "snake_case")]
@@ -48,6 +50,8 @@ pub struct Conversation {
     pub provider: ProviderKind,
     /// `None` uses the provider's configured default.
     pub model: Option<String>,
+    /// Approved project whose files may be quoted into this conversation's turns.
+    pub project_id: Option<String>,
     pub created_at: i64,
     pub updated_at: i64,
 }
@@ -93,8 +97,20 @@ pub struct TurnAttempt {
     pub provider: ProviderKind,
     pub state: TurnState,
     pub error: Option<String>,
+    /// Project excerpts sent with this turn, so the user can see what left the Mac.
+    #[sqlx(json)]
+    pub context_references: Vec<ContextReference>,
     pub created_at: i64,
     pub updated_at: i64,
+}
+
+#[derive(Debug, Clone, Serialize, specta::Type, sqlx::FromRow)]
+#[serde(rename_all = "camelCase")]
+pub struct Project {
+    pub id: String,
+    pub name: String,
+    pub root_path: String,
+    pub created_at: i64,
 }
 
 #[derive(Debug, Clone, Serialize, specta::Type)]

@@ -192,6 +192,14 @@ Probe: Tauri 2 app bundle (`CopilotProbe.app`, 4 MB) linking a Swift static libr
 - Checks run: 5 contract tests against a shell-script stand-in (flags, resume, tool guard, exit cases, interrupt); live `live_claude_new_session_then_resume` recalled the synthetic word with Haiku (session files deleted afterwards). `cargo test` 26 passed; `pnpm typecheck`, `pnpm build`.
 - Known limitation: if a conversation's first Claude turn fails before Claude saves the session, later turns try `--resume` on an ID Claude never stored and fail; start a new conversation. No picker for existing Claude sessions (their files are Claude's internal format).
 
+## Phase 3 slice 2 — read-only project context (2026-11-27)
+
+- Projects are approved through the native folder picker (`tauri-plugin-dialog`, the only dialog permission granted is `dialog:allow-open`), canonicalized and stored (migration 5). Each conversation can pick one project or none.
+- `context.rs` walks the root with the `ignore` crate: honors `.gitignore`, skips hidden files and `.git`, never follows symlinks and drops any path that resolves outside the root, skips `node_modules`/`target`/`dist`/`build`/`.next`/`vendor`/`.venv`, `.env*`, private-key names and `pem`/`key`/`p12`/`pfx`/`keystore`/`lock` files, and files over 256 KB. It scores files by question terms, takes up to 5 files and 3 merged line ranges each, within 12,000 characters. `AGENTS.md` and `CLAUDE.md` at the root are always included.
+- The excerpts are wrapped as quoted reference data that cannot change instructions. The stored user message keeps only what the user typed; each attempt records `contextReferences` (path and line range), shown under the message as "Sent context".
+- Checks run: `cargo test` 30 passed, including fixture tests that a fake `.env` secret, a `.pem`, a git-ignored file, `node_modules` and a symlink escape never reach the context, that retrieval leaves files unchanged, and that a project turn records its references while storing only the typed text.
+- Not yet: Git metadata, FTS5 index, per-project extra exclusions, document attachments and profiles (FR-10).
+
 ## Assessment of the requirements
 
 The spec is careful about authorization, data boundaries and delivery semantics, and those parts hold up. Changes proposed (applied to SPEC/PLAN where marked):
@@ -217,4 +225,4 @@ The spec is careful about authorization, data boundaries and delivery semantics,
 
 ## Next handoff
 
-Remaining Phase 0: 0.4 window behaviors and Both mode; 0.5 cancellation, cleanup, VAD gate and `whisper-rs` with Metal; Claude delivery dedupe. These fold into later Phase 1/2 work. Next: hand test pass across Phases 1–2 (needs a stable signing identity so permissions survive rebuilds), then the rest of Phase 3 (repository context, document attachments, profiles). Record each result with date, environment, steps, outcome, evidence and decision. Use **Not yet performed**, **In progress**, **Verified**, **Failed**, or **Blocked**. Keep secrets and captured content out of this file.
+Remaining Phase 0: 0.4 window behaviors and Both mode; 0.5 cancellation, cleanup, VAD gate and `whisper-rs` with Metal; Claude delivery dedupe. These fold into later Phase 1/2 work. Next: hand test pass across Phases 1–2 (needs a stable signing identity so permissions survive rebuilds), then FR-10 (document attachments, FTS5, profiles) and FR-11 (deletion, orphan cleanup, narrowed capabilities). Record each result with date, environment, steps, outcome, evidence and decision. Use **Not yet performed**, **In progress**, **Verified**, **Failed**, or **Blocked**. Keep secrets and captured content out of this file.

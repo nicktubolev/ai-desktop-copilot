@@ -15,6 +15,11 @@ export const commands = {
 	listModels: (provider: ProviderKind, options?: InvokeOptions) => __TAURI_INVOKE<ProviderModel[]>("list_models", { provider }, options),
 	/**  Continues a session from the provider's own client; earlier history stays with the provider. */
 	importProviderSession: (provider: ProviderKind, sessionId: string, title: string, options?: InvokeOptions) => __TAURI_INVOKE<Conversation>("import_provider_session", { provider, sessionId, title }, options),
+	/**  Approves a directory as a read-only project root. The path comes from the native folder picker. */
+	addProject: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<Project>("add_project", { path }, options),
+	listProjects: (options?: InvokeOptions) => __TAURI_INVOKE<Project[]>("list_projects", undefined, options),
+	removeProject: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("remove_project", { projectId }, options),
+	setConversationProject: (conversationId: string, projectId: string | null, options?: InvokeOptions) => __TAURI_INVOKE<Conversation>("set_conversation_project", { conversationId, projectId }, options),
 	/**  Captures the display under the pointer as an unsent draft attachment of `conversation_id`. */
 	captureScreen: (conversationId: string, options?: InvokeOptions) => __TAURI_INVOKE<Attachment>("capture_screen", { conversationId }, options),
 	startRecording: (conversationId: string, source: RecordingSource, options?: InvokeOptions) => __TAURI_INVOKE<null>("start_recording", { conversationId, source }, options),
@@ -59,12 +64,21 @@ export type Attachment = {
 
 export type AttachmentKind = "screenshot";
 
+export type ContextReference = {
+	/**  Path relative to the project root. */
+	path: string,
+	startLine: number,
+	endLine: number,
+};
+
 export type Conversation = {
 	id: string,
 	title: string,
 	provider: ProviderKind,
 	/**  `None` uses the provider's configured default. */
 	model: string | null,
+	/**  Approved project whose files may be quoted into this conversation's turns. */
+	projectId: string | null,
 	createdAt: number,
 	updatedAt: number,
 };
@@ -81,6 +95,13 @@ export type Message = {
 	conversationId: string,
 	role: Role,
 	content: string,
+	createdAt: number,
+};
+
+export type Project = {
+	id: string,
+	name: string,
+	rootPath: string,
 	createdAt: number,
 };
 
@@ -168,6 +189,8 @@ export type TurnAttempt = {
 	provider: ProviderKind,
 	state: TurnState,
 	error: string | null,
+	/**  Project excerpts sent with this turn, so the user can see what left the Mac. */
+	contextReferences: ContextReference[],
 	createdAt: number,
 	updatedAt: number,
 };

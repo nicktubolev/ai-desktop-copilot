@@ -1,5 +1,6 @@
 mod capture;
 mod commands;
+mod context;
 mod error;
 mod model;
 mod provider;
@@ -27,6 +28,10 @@ fn specta_builder() -> Builder<tauri::Wry> {
             commands::list_provider_sessions,
             commands::list_models,
             commands::import_provider_session,
+            commands::add_project,
+            commands::list_projects,
+            commands::remove_project,
+            commands::set_conversation_project,
             capture::capture_screen,
             recording::start_recording,
             recording::stop_recording,
@@ -53,6 +58,7 @@ pub fn run() {
 
     tauri::Builder::default()
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
+        .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_window_state::Builder::new().build())
         .manage(shortcuts::ShortcutRegistry::default())
         .manage(recording::Recorder::default())
