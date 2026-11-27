@@ -304,6 +304,12 @@ Probe: Tauri 2 app bundle (`CopilotProbe.app`, 4 MB) linking a Swift static libr
 
 - Follow-up the same day: duplicates still appeared, because even a single accessory→regular switch can leave a ghost tile that persists until the Dock restarts. Pinning no longer touches the activation policy at all. It sets the floating level plus `canJoinAllSpaces` and `fullScreenAuxiliary`. Floating over full-screen apps is offered through Menu bar only, a permanent accessory app with no switching. The Dock was restarted once to clear the accumulated ghosts.
 
+## Release 0.1.0 (2026-11-27)
+
+- Release build (`pnpm tauri build`, 8.7 MB, signed with the local identity, hardened runtime) installed at `/Applications/AI Desktop Copilot.app`. The designated requirement matches the debug builds, so existing permissions and app data carry over. Launched from /Applications with migrations 1–8 applied. Tagged `v0.1.0`.
+- README rewritten from the starter text to describe the app, its requirements, build/install and development.
+- Known limits: forking a session is not built; floating over full-screen apps needs Menu bar only; several hand checks in the checklist below are still open.
+
 ## Assessment of the requirements
 
 The spec is careful about authorization, data boundaries and delivery semantics, and those parts hold up. Changes proposed (applied to SPEC/PLAN where marked):
