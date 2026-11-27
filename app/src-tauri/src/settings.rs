@@ -71,15 +71,15 @@ impl Default for Settings {
 /// Pushes settings that live outside the webview to the native window.
 pub const MIN_WINDOW_OPACITY: u8 = 30;
 
-swift_rs::swift!(fn set_window_pinned(address: swift_rs::Int, pinned: swift_rs::Bool));
+swift_rs::swift!(fn set_window_pinned(address: swift_rs::Int, pinned: swift_rs::Bool, keep_dock_icon: swift_rs::Bool));
 
-fn pin(window: &tauri::WebviewWindow, pinned: bool) {
+fn pin(window: &tauri::WebviewWindow, pinned: bool, keep_dock_icon: bool) {
     #[cfg(target_os = "macos")]
     {
         let Ok(ns_window) = window.ns_window() else { return };
         let address = ns_window as swift_rs::Int;
         // AppKit window properties must change on the main thread.
-        let _ = window.run_on_main_thread(move || unsafe { set_window_pinned(address, pinned) });
+        let _ = window.run_on_main_thread(move || unsafe { set_window_pinned(address, pinned, keep_dock_icon) });
     }
 }
 
@@ -88,7 +88,7 @@ pub fn apply(app: &AppHandle, settings: &Settings) {
     let _ = app.set_dock_visibility(!settings.menu_bar_only);
     if let Some(window) = app.get_webview_window(MAIN_WINDOW) {
         let _ = window.set_content_protected(settings.hide_from_screen_sharing);
-        pin(&window, settings.always_on_top);
+        pin(&window, settings.always_on_top, !settings.menu_bar_only);
         // The webview's prefers-color-scheme follows the window appearance, so this themes the UI too.
         let _ = window.set_theme(match settings.theme {
             Theme::System => None,

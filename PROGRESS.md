@@ -280,7 +280,7 @@ Probe: Tauri 2 app bundle (`CopilotProbe.app`, 4 MB) linking a Swift static libr
 
 - **Pin window** (formerly Keep window on top) now does more than raise the level. Through the Swift library it sets the NSWindow to the floating level and adds `canJoinAllSpaces` and `fullScreenAuxiliary`, so the window follows the user across Spaces and can sit beside full-screen apps. It stays visible when another app is focused. Changes run on the main thread. Turned on in the user's settings at their request.
 - The sidebar collapses (☰, remembered per machine) and the minimum window size is now 340×280, so the window can be a slim chat strip. ⚙ stays reachable while the sidebar is hidden.
-- Checks run: typecheck and Vitest clean; the signed bundle builds; `CGWindowList` reports the window at layer 3 (floating). Not yet verified by hand: following across Spaces and over a full-screen app. If full-screen apps still cover it, Menu bar only mode (accessory app) is the next lever.
+- Checks run: typecheck and Vitest clean; the signed bundle builds; `CGWindowList` reports the window at layer 3 (floating). Not yet verified by hand: following across Spaces and over a full-screen app. Hand test: floats over other apps (Verified); did not follow to other Spaces. The window server listed one regular desktop and three full-screen app spaces. Pinning now also switches the app to an accessory (UI element) app and back, as Electron's `setVisibleOnAllWorkspaces` does, because macOS admits a regular app's window into full-screen spaces only after that. The Dock icon is kept unless Menu bar only is on. Awaiting a re-test.
 
 ## Assessment of the requirements
 
