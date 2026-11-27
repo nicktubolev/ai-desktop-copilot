@@ -302,6 +302,8 @@ Probe: Tauri 2 app bundle (`CopilotProbe.app`, 4 MB) linking a Swift static libr
 - Now Dock visibility changes only at launch in menu-bar-only mode or when that setting changes. The pinning switch runs once per pinning, and the icon returns a full second later.
 - Checks run: `cargo test` 50 passed; after relaunch `lsappinfo` lists one registration. Not yet verified by hand: one Dock icon after using the settings.
 
+- Follow-up the same day: duplicates still appeared, because even a single accessory→regular switch can leave a ghost tile that persists until the Dock restarts. Pinning no longer touches the activation policy at all. It sets the floating level plus `canJoinAllSpaces` and `fullScreenAuxiliary`. Floating over full-screen apps is offered through Menu bar only, a permanent accessory app with no switching. The Dock was restarted once to clear the accumulated ghosts.
+
 ## Assessment of the requirements
 
 The spec is careful about authorization, data boundaries and delivery semantics, and those parts hold up. Changes proposed (applied to SPEC/PLAN where marked):

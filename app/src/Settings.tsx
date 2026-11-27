@@ -85,7 +85,7 @@ export function SettingsPage() {
         <Card title="Window">
           <Row
             label="Pin window"
-            hint="Stays above other apps, on every desktop and next to full-screen apps."
+            hint="Stays above other apps and on every desktop. To also float over full-screen apps, turn on Menu bar only."
             control={<Switch label="Pin window" checked={settings.alwaysOnTop} onChange={(alwaysOnTop) => void update({ alwaysOnTop })} />}
           />
           <Row
@@ -95,7 +95,7 @@ export function SettingsPage() {
           />
           <Row
             label="Menu bar only"
-            hint="Hides the Dock icon; the app stays in the menu bar."
+            hint="Hides the Dock icon; the app stays in the menu bar and can float over full-screen apps."
             control={<Switch label="Menu bar only" checked={settings.menuBarOnly} onChange={(menuBarOnly) => void update({ menuBarOnly })} />}
           />
           <Row
