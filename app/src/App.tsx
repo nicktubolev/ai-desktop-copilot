@@ -3,6 +3,7 @@ import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { commands, events, PROVIDER_KINDS, type Message, type ProviderKind, type TurnAttempt, type TurnState } from "./bindings";
 import { useChat } from "./chat-store";
+import { listenForSettings, useSettings } from "./settings-store";
 
 const stateNotice: Partial<Record<TurnState, string>> = {
   canceled: "Canceled",
@@ -23,11 +24,19 @@ export default function App() {
     void load();
   }, [load]);
   useShortcuts();
+  useEffect(() => {
+    void useSettings.getState().load();
+    const unlisten = listenForSettings();
+    return () => {
+      void unlisten.then((stop) => stop());
+    };
+  }, []);
 
   return (
     <div className="flex h-full">
       <Sidebar />
       <main className="flex min-w-0 flex-1 flex-col">
+        <ShareHidingBadge />
         <ErrorBanner />
         <Conversation />
         <Composer />
@@ -53,8 +62,6 @@ function useShortcuts() {
           break;
         case "cancelTurn":
           void chat.cancel();
-          break;
-        case "toggleWindow":
           break;
       }
     });
@@ -105,7 +112,33 @@ function Sidebar() {
           </button>
         ))}
       </nav>
+      <ShareHidingToggle />
     </aside>
+  );
+}
+
+function ShareHidingToggle() {
+  const hidden = useSettings((s) => s.settings?.hideFromScreenSharing);
+  const update = useSettings((s) => s.update);
+  if (hidden === undefined) return null;
+  return (
+    <label className="border-t border-neutral-200 p-3 text-xs dark:border-neutral-800">
+      <span className="flex items-center gap-2">
+        <input type="checkbox" checked={hidden} onChange={(event) => void update({ hideFromScreenSharing: event.target.checked })} />
+        Hide from screen sharing (⌘⇧H)
+      </span>
+      <span className="mt-1 block text-neutral-500">Some sharing and recording apps may still show this window.</span>
+    </label>
+  );
+}
+
+function ShareHidingBadge() {
+  const hidden = useSettings((s) => s.settings?.hideFromScreenSharing);
+  if (!hidden) return null;
+  return (
+    <div className="bg-amber-50 px-4 py-1 text-xs text-amber-800 dark:bg-amber-950 dark:text-amber-200">
+      Hidden from screen sharing — not guaranteed for every app
+    </div>
   );
 }
 

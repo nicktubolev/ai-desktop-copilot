@@ -12,10 +12,13 @@ export const commands = {
 	submitTurn: (conversationId: string, text: string, onEvent: Channel<TurnEvent>, options?: InvokeOptions) => __TAURI_INVOKE<SubmittedTurn>("submit_turn", { conversationId, text, onEvent }, options),
 	cancelTurn: (attemptId: string, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("cancel_turn", { attemptId }, options),
 	shortcutStatus: (options?: InvokeOptions) => __TAURI_INVOKE<ShortcutStatus[]>("shortcut_status", undefined, options),
+	getSettings: (options?: InvokeOptions) => __TAURI_INVOKE<Settings>("get_settings", undefined, options),
+	updateSettings: (settings: Settings, options?: InvokeOptions) => __TAURI_INVOKE<Settings>("update_settings", { settings }, options),
 };
 
 /** Events */
 export const events = {
+	settings: makeEvent<Settings, Settings>("settings"),
 	shortcutTriggered: makeEvent<ShortcutTriggered, ShortcutTriggered>("shortcut-triggered"),
 };
 
@@ -51,7 +54,12 @@ export type ProviderKind = "fixture" | "codex";
 
 export type Role = "user" | "assistant";
 
-export type ShortcutAction = "toggleWindow" | "newConversation" | "cancelTurn";
+export type Settings = {
+	/**  Asks macOS to leave the window out of screen sharing and recording. Capture tools may ignore it. */
+	hideFromScreenSharing?: boolean,
+};
+
+export type ShortcutAction = "toggleScreenShareHiding" | "newConversation" | "cancelTurn";
 
 export type ShortcutStatus = {
 	action: ShortcutAction,
@@ -59,7 +67,7 @@ export type ShortcutStatus = {
 	error: string | null,
 };
 
-/**  Sent to the UI for actions it performs; window toggling is handled natively. */
+/**  Sent to the UI for actions it performs. */
 export type ShortcutTriggered = {
 	action: ShortcutAction,
 };

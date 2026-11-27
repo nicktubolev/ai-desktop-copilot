@@ -2,6 +2,7 @@
 use std::{path::PathBuf, process::Command, thread, time::Duration};
 
 use serde_json::{json, Value};
+use tauri::Manager;
 use swift_rs::{swift, Bool, Int, SRString};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 
@@ -71,6 +72,23 @@ pub fn run() {
             }
             let duplicate = shortcuts.register("CommandOrControl+Shift+S").map_err(|e| e.to_string());
             registered.insert("duplicateRegistration".into(), json!(format!("{duplicate:?}")));
+
+            let window = app.get_webview_window("main").expect("main window");
+            if std::env::var("PROBE_PROTECT").is_ok() {
+                window.set_content_protected(true)?;
+            }
+            if std::env::var("PROBE_NO_WINDOW").is_ok() {
+                window.hide()?;
+            }
+            if let Ok(seconds) = std::env::var("PROBE_HOLD_SECONDS") {
+                let handle = app.handle().clone();
+                let seconds: u64 = seconds.parse().unwrap_or(15);
+                thread::spawn(move || {
+                    thread::sleep(Duration::from_secs(seconds));
+                    handle.exit(0);
+                });
+                return Ok(());
+            }
 
             let handle = app.handle().clone();
             let dir = out_dir();

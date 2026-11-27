@@ -136,3 +136,13 @@ fn export_typescript_bindings() {
         .export(specta_typescript::Typescript::default(), path)
         .expect("failed to export TypeScript bindings");
 }
+
+#[tokio::test]
+async fn settings_default_off_and_persist() {
+    let store = memory_store().await;
+    assert!(!store.settings().await.unwrap().hide_from_screen_sharing);
+
+    let enabled = crate::settings::Settings { hide_from_screen_sharing: true };
+    store.save_settings(&enabled).await.unwrap();
+    assert_eq!(store.settings().await.unwrap(), enabled);
+}

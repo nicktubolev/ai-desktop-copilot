@@ -2,6 +2,7 @@ mod commands;
 mod error;
 mod model;
 mod provider;
+mod settings;
 mod shortcuts;
 mod store;
 mod turns;
@@ -21,8 +22,10 @@ fn specta_builder() -> Builder<tauri::Wry> {
             commands::submit_turn,
             commands::cancel_turn,
             shortcuts::shortcut_status,
+            settings::get_settings,
+            settings::update_settings,
         ])
-        .events(collect_events![shortcuts::ShortcutTriggered])
+        .events(collect_events![shortcuts::ShortcutTriggered, settings::Settings])
         // Timestamps are epoch milliseconds, far below 2^53.
         .dangerously_cast_bigints_to_number()
         .disable_serde_phases()
@@ -44,6 +47,8 @@ pub fn run() {
             let data_dir = app.path().app_data_dir()?;
             std::fs::create_dir_all(&data_dir)?;
             let store = tauri::async_runtime::block_on(store::Store::open(&data_dir.join("copilot.db")))?;
+            let saved = tauri::async_runtime::block_on(store.settings())?;
+            settings::apply(app.handle(), &saved);
             app.manage(turns::Turns::new(store, provider::Providers::new(data_dir.join("codex-workspace"))));
             Ok(())
         })

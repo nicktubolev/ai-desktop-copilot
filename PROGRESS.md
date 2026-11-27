@@ -153,8 +153,9 @@ Probe: Tauri 2 app bundle (`CopilotProbe.app`, 4 MB) linking a Swift static libr
 
 ## Phase 1 slice 3 — shortcuts and window state (2026-11-27)
 
-- Global shortcuts ⌘⇧H (show/hide, handled natively so it works while the webview is hidden), ⌘⇧N (new conversation) and ⌘⇧X (cancel the current turn) via `tauri-plugin-global-shortcut`; actions reach the UI as a typed `shortcutTriggered` event. Registration failures are kept and shown in the UI on launch.
-- Window size and position persist via `tauri-plugin-window-state`.
+- Global shortcuts ⌘⇧H (toggles screen-sharing exclusion, handled natively and persisted in a `settings` row), ⌘⇧N (new conversation) and ⌘⇧X (cancel the current turn) via `tauri-plugin-global-shortcut`; actions reach the UI as a typed `shortcutTriggered` event. Registration failures are kept and shown in the UI on launch.
+- Window size and position persist via `tauri-plugin-window-state`. Clicking the Dock icon always brings the window to the front.
+- **Pending check:** whether macOS 26.4 capture through ScreenCaptureKit respects `sharingType = .none`. The probe app supports it (`PROBE_PROTECT`, `PROBE_NO_WINDOW`, `PROBE_HOLD_SECONDS`): run one protected copy and capture from a second. Deferred to the final test pass because each probe rebuild resets its Screen Recording grant.
 - Not yet: configurable bindings with conflict checks against reserved system shortcuts, always-on-top toggle, theme, focus behavior, restoring onto a visible display after a monitor is removed, ⌘⇧S/⌘⇧Space (they belong to capture and recording in Phase 2).
 
 ## Assessment of the requirements
@@ -173,6 +174,7 @@ The spec is careful about authorization, data boundaries and delivery semantics,
 | Date | Decision |
 | --- | --- |
 | 2026-11-27 | Codex uses the shared `~/.codex` home with the per-version lockdown, keeping CLI session resume. |
+| 2026-11-27 | ⌘⇧H no longer shows/hides the window. It toggles an opt-in, persisted "Hide from screen sharing" setting (`set_content_protected`, i.e. `NSWindow.sharingType = .none`); the window stays visible to the user, an indicator shows while it is on, and the UI says some capture tools may ignore it. |
 | 2026-11-27 | Claude uses the personal-use reading: the app spawns the unmodified `claude` binary with the user's own login, never reads or handles credentials, and is not distributed. |
 
 ## Open decisions

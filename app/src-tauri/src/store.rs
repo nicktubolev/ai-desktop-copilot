@@ -10,6 +10,7 @@ use sqlx::{
 
 use crate::{
     error::{AppError, AppResult},
+    settings::Settings,
     model::{Conversation, ConversationDetail, Message, ProviderKind, Role, TurnAttempt, TurnState},
 };
 
@@ -213,6 +214,20 @@ impl Store {
 }
 
 impl Store {
+    pub async fn settings(&self) -> AppResult<Settings> {
+        let stored: Option<String> = sqlx::query_scalar("SELECT value FROM settings WHERE id = 1").fetch_optional(&self.pool).await?;
+        Ok(stored.and_then(|json| serde_json::from_str(&json).ok()).unwrap_or_default())
+    }
+
+    pub async fn save_settings(&self, settings: &Settings) -> AppResult<()> {
+        let json = serde_json::to_string(settings).map_err(|e| AppError::InvalidInput(e.to_string()))?;
+        sqlx::query("INSERT INTO settings (id, value) VALUES (1, ?) ON CONFLICT (id) DO UPDATE SET value = excluded.value")
+            .bind(json)
+            .execute(&self.pool)
+            .await?;
+        Ok(())
+    }
+
     pub async fn provider_session(&self, conversation_id: &str, provider: ProviderKind) -> AppResult<Option<String>> {
         Ok(sqlx::query_scalar("SELECT provider_session_id FROM provider_bindings WHERE conversation_id = ? AND provider = ?")
             .bind(conversation_id)

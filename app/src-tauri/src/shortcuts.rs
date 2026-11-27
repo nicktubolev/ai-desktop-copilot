@@ -5,25 +5,30 @@ use tauri::{AppHandle, Manager, State};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 use tauri_specta::Event;
 
+use crate::{
+    settings::{self, Settings},
+    turns::Turns,
+};
+
 pub const MAIN_WINDOW: &str = "main";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub enum ShortcutAction {
-    ToggleWindow,
+    ToggleScreenShareHiding,
     NewConversation,
     CancelTurn,
 }
 
 impl ShortcutAction {
     const DEFAULTS: [(Self, &'static str); 3] = [
-        (Self::ToggleWindow, "CommandOrControl+Shift+H"),
+        (Self::ToggleScreenShareHiding, "CommandOrControl+Shift+H"),
         (Self::NewConversation, "CommandOrControl+Shift+N"),
         (Self::CancelTurn, "CommandOrControl+Shift+X"),
     ];
 }
 
-/// Sent to the UI for actions it performs; window toggling is handled natively.
+/// Sent to the UI for actions it performs.
 #[derive(Debug, Clone, Serialize, Deserialize, specta::Type, Event)]
 pub struct ShortcutTriggered {
     pub action: ShortcutAction,
@@ -56,15 +61,21 @@ pub fn register_defaults(app: &AppHandle) {
 }
 
 fn perform(app: &AppHandle, action: ShortcutAction) {
-    let Some(window) = app.get_webview_window(MAIN_WINDOW) else { return };
-    let visible = window.is_visible().unwrap_or(false);
-    if action == ShortcutAction::ToggleWindow && visible {
-        let _ = window.hide();
-        return;
-    }
-    show_main_window(app);
-    if action != ShortcutAction::ToggleWindow {
-        let _ = ShortcutTriggered { action }.emit(app);
+    match action {
+        ShortcutAction::ToggleScreenShareHiding => {
+            let app = app.clone();
+            tauri::async_runtime::spawn(async move {
+                let current = app.state::<Turns>().store().settings().await.unwrap_or_default();
+                let toggled = Settings { hide_from_screen_sharing: !current.hide_from_screen_sharing, ..current };
+                if let Err(error) = settings::save(&app, toggled).await {
+                    eprintln!("could not toggle screen-share hiding: {error}");
+                }
+            });
+        }
+        ShortcutAction::NewConversation | ShortcutAction::CancelTurn => {
+            show_main_window(app);
+            let _ = ShortcutTriggered { action }.emit(app);
+        }
     }
 }
 

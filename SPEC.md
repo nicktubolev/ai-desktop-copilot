@@ -9,7 +9,7 @@
 
 Build a compact desktop assistant that answers questions from text, full-display screenshots, and locally transcribed audio without requiring the user to switch applications. Keep conversation history, selected files, and approved repository context available across app launches. Continue an existing provider session where an official interface permits it.
 
-P0 is the MVP, P1 the complete personal app, and P2 optional research. Codex is the first integration target. Claude remains in scope as a conditional integration. Local personal distribution is the target. Cloud sync between Macs, billing, hosted infrastructure, additional operating systems, collaboration, and custom model hosting are outside the MVP. Use capture and assistance where authorized. Window controls must use supported macOS behavior and must never claim protection from third-party screen sharing or monitoring.
+P0 is the MVP, P1 the complete personal app, and P2 optional research. Codex is the first integration target. Claude remains in scope as a conditional integration. Local personal distribution is the target. Cloud sync between Macs, billing, hosted infrastructure, additional operating systems, collaboration, and custom model hosting are outside the MVP. Use capture and assistance where authorized. Window controls must use supported macOS behavior. An opt-in "Hide from screen sharing" setting (decided 2026-11-27) asks macOS to exclude the window from capture through `NSWindow.sharingType`; the app must state that some capture tools may ignore it and never promise invisibility.
 
 ## Architecture
 
@@ -36,9 +36,9 @@ The app requires no web server. The frontend cannot launch arbitrary commands. R
 
 ### FR-01 — Floating window (P0)
 
-Provide a compact resizable, draggable window with optional always-on-top, light/dark/system themes, configurable focus behavior, and global show/hide. Background opacity (30–100%) and menu bar operation are P1. Remember position and size, restoring on a visible display if the original is gone. Provide a visible recording status even if chat is minimized.
+Provide a compact resizable, draggable window with optional always-on-top, light/dark/system themes, configurable focus behavior, and the opt-in screen-sharing exclusion with a visible on-window indicator while active. Background opacity (30–100%) and menu bar operation are P1. Remember position and size, restoring on a visible display if the original is gone. Provide a visible recording status even if chat is minimized.
 
-**Accept when:** The window stays above ordinary apps when pinned, restores its appearance and geometry after relaunch, and toggles from another focused app without interrupting recording or generation.
+**Accept when:** The window stays above ordinary apps when pinned, restores its appearance and geometry after relaunch, and toggles screen-sharing exclusion from another focused app without interrupting recording or generation.
 
 ### FR-02 — Shortcuts (P0)
 
@@ -46,7 +46,7 @@ Provide a compact resizable, draggable window with optional always-on-top, light
 | --- | --- |
 | ⌘⇧S | Capture the full selected display and submit |
 | ⌘⇧Space | Start or stop recording |
-| ⌘⇧H | Show or hide the app |
+| ⌘⇧H | Toggle "Hide from screen sharing" (the window stays visible to the user) |
 | ⌘⇧N | New conversation |
 | ⌘⇧X | Cancel current operation |
 | ⌘Enter | Submit text from the app |
