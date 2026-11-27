@@ -296,6 +296,12 @@ Probe: Tauri 2 app bundle (`CopilotProbe.app`, 4 MB) linking a Swift static libr
 - Design preview: `pnpm design` (or `vite build --mode mock`) renders the UI in a browser against a mocked IPC (`src/dev/mock-ipc.ts`, sample data, `?view=` and `?state=` for empty, recording, transcribing, streaming and error). It is excluded from the app bundle. Headless Chrome screenshots of chat, sidebar, settings, profiles, empty, recording and light mode were reviewed.
 - Checks run: typecheck and Vitest clean; the signed bundle builds and launches.
 
+## Fix — duplicate Dock icons (2026-11-27)
+
+- The user saw several AI Desktop Copilot icons in the Dock from one process. Tao documents the cause: quick Dock hide/show cycles make macOS leave duplicate icons. Every settings save (the opacity slider saves on each step) re-ran Tauri's Dock-visibility call and the pinning accessory switch, and at startup a show was followed immediately by the pin's hide.
+- Now Dock visibility changes only at launch in menu-bar-only mode or when that setting changes. The pinning switch runs once per pinning, and the icon returns a full second later.
+- Checks run: `cargo test` 50 passed; after relaunch `lsappinfo` lists one registration. Not yet verified by hand: one Dock icon after using the settings.
+
 ## Assessment of the requirements
 
 The spec is careful about authorization, data boundaries and delivery semantics, and those parts hold up. Changes proposed (applied to SPEC/PLAN where marked):

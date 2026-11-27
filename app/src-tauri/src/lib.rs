@@ -93,6 +93,10 @@ pub fn run() {
             std::fs::create_dir_all(&data_dir)?;
             let store = tauri::async_runtime::block_on(store::Store::open(&data_dir.join("copilot.db")))?;
             let saved = tauri::async_runtime::block_on(store.settings())?;
+            // The Dock icon is visible at launch, so it changes only for menu-bar-only mode.
+            if saved.menu_bar_only {
+                settings::apply_dock_visibility(app.handle(), true);
+            }
             settings::apply(app.handle(), &saved);
             shortcuts::register(app.handle(), &saved.shortcuts);
             tray::install(app.handle())?;

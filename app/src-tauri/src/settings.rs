@@ -83,9 +83,13 @@ fn pin(window: &tauri::WebviewWindow, pinned: bool, keep_dock_icon: bool) {
     }
 }
 
-pub fn apply(app: &AppHandle, settings: &Settings) {
+/// Shows or hides the Dock icon. Call only when the setting changes: repeated toggles make macOS leave duplicate Dock icons.
+pub fn apply_dock_visibility(app: &AppHandle, menu_bar_only: bool) {
     #[cfg(target_os = "macos")]
-    let _ = app.set_dock_visibility(!settings.menu_bar_only);
+    let _ = app.set_dock_visibility(!menu_bar_only);
+}
+
+pub fn apply(app: &AppHandle, settings: &Settings) {
     if let Some(window) = app.get_webview_window(MAIN_WINDOW) {
         let _ = window.set_content_protected(settings.hide_from_screen_sharing);
         pin(&window, settings.always_on_top, !settings.menu_bar_only);
@@ -107,6 +111,9 @@ pub async fn save(app: &AppHandle, mut settings: Settings) -> AppResult<Settings
     let previous = store.settings().await?;
     store.save_settings(&settings).await?;
     apply(app, &settings);
+    if previous.menu_bar_only != settings.menu_bar_only {
+        apply_dock_visibility(app, settings.menu_bar_only);
+    }
     // Only on change: the screen-share shortcut saves settings from inside its own handler.
     if previous.shortcuts != settings.shortcuts {
         shortcuts::register(app, &settings.shortcuts);

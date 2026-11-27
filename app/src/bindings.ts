@@ -234,7 +234,7 @@ export type Settings = {
 	autoSubmitTranscripts: boolean,
 	/**  Recording stops automatically after this many seconds. */
 	recordingCapSeconds: number,
-	/**  Keeps the window above other apps' windows. */
+	/**  Pins the window above other apps, on every Space and over full-screen apps. */
 	alwaysOnTop: boolean,
 	theme: Theme,
 	/**  Window background opacity in percent; text and controls stay opaque. */
