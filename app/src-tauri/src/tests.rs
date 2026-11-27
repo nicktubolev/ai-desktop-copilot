@@ -296,3 +296,59 @@ async fn attached_document_text_is_sent_as_quoted_context_with_references() {
     let detail = turns.store().conversation_detail(&conversation.id).await.unwrap();
     assert_eq!(detail.messages[0].content, "what is the codeword?");
 }
+
+async fn reply_to(turns: &Turns, conversation_id: &str, text: &str) -> (String, crate::model::TurnAttempt) {
+    let (streamed, event) = finished(submit(turns, conversation_id, text).await.1).await;
+    let TurnEvent::Finished { attempt, .. } = event else { unreachable!() };
+    (streamed, attempt)
+}
+
+#[tokio::test]
+async fn profile_instructions_and_relevant_document_excerpts_follow_the_selected_profile() {
+    let turns = Turns::new(memory_store().await, Providers::new(std::env::temp_dir()));
+    let store = turns.store();
+    let mut billing = store.create_profile("Billing").await.unwrap();
+    billing.instructions = "Answer in one sentence.".into();
+    let billing = store.update_profile(&billing).await.unwrap();
+    let filler: String = (0..90).map(|i| format!("unrelated line {i}\n")).collect();
+    store.add_profile_document(&billing.id, "/docs/billing.md", &format!("{filler}Refunds take 14 days.\n")).await.unwrap();
+    let travel = store.create_profile("Travel").await.unwrap();
+    store.add_profile_document(&travel.id, "/docs/travel.md", "Refunds for flights go through the airline.\n").await.unwrap();
+    let conversation = store.create_conversation(ProviderKind::Fixture, None).await.unwrap();
+
+    store.set_conversation_profile(&conversation.id, Some(&billing.id)).await.unwrap();
+    let (reply, attempt) = reply_to(&turns, &conversation.id, "How long do refunds take?").await;
+    assert!(reply.contains("Answer in one sentence.") && reply.contains("14 days"));
+    assert!(!reply.contains("unrelated line 0") && !reply.contains("airline"));
+    let cited: Vec<_> = attempt.context_references.iter().map(|r| (r.path.as_str(), r.start_line)).collect();
+    assert_eq!(cited, [("billing.md", 91)]);
+
+    store.set_conversation_profile(&conversation.id, Some(&travel.id)).await.unwrap();
+    let (reply, _) = reply_to(&turns, &conversation.id, "How long do refunds take?").await;
+    assert!(reply.contains("airline") && !reply.contains("14 days") && !reply.contains("one sentence"));
+}
+
+#[tokio::test]
+async fn removed_profile_documents_leave_retrieval_and_the_index() {
+    let store = memory_store().await;
+    let profile = store.create_profile("Notes").await.unwrap();
+    let kept = store.add_profile_document(&profile.id, "/docs/a.md", "the kestrel nests early\n").await.unwrap();
+    let removed = store.add_profile_document(&profile.id, "/docs/b.md", "the kestrel hunts voles\n").await.unwrap();
+    let terms = ["kestrel".to_owned()];
+
+    store.remove_profile_document(&removed.id).await.unwrap();
+    let hits = store.search_profile_documents(&profile.id, &terms, 10).await.unwrap();
+    assert_eq!(hits.iter().map(|h| h.path.as_str()).collect::<Vec<_>>(), [kept.path.as_str()]);
+
+    store.delete_profile(&profile.id).await.unwrap();
+    assert_eq!(store.chunk_count().await, 0, "the profile cascade must drop indexed text");
+}
+
+#[tokio::test]
+async fn search_terms_cannot_form_fts_query_syntax() {
+    let store = memory_store().await;
+    let profile = store.create_profile("Notes").await.unwrap();
+    store.add_profile_document(&profile.id, "/docs/a.md", "plain text\n").await.unwrap();
+    let hostile = ["NEAR(\"x".to_owned(), "a*\" OR body:".to_owned()];
+    assert!(store.search_profile_documents(&profile.id, &hostile, 10).await.is_ok());
+}

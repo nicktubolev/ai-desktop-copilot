@@ -14,6 +14,9 @@ import {
   type RecordingSource,
   type TranscriptionLanguage, type ProviderKind, type TurnAttempt, type TurnState } from "./bindings";
 import { SCREENSHOT_PROMPT, useChat } from "./chat-store";
+import { providerLabel } from "./labels";
+import { ConversationProfilePicker, NewConversationProfile, ProfileEditor } from "./Profiles";
+import { useProfiles } from "./profiles-store";
 import { listenForSettings, useSettings } from "./settings-store";
 import { listenForRecordings, useRecording } from "./recording-store";
 
@@ -23,11 +26,6 @@ const stateNotice: Partial<Record<TurnState, string>> = {
   unknownDelivery: "Delivery unknown — the provider may or may not have received this",
 };
 
-const providerLabel: Record<ProviderKind, string> = {
-  codex: "Codex",
-  claude: "Claude",
-  fixture: "Fixture (offline test)",
-};
 
 const retryable: ReadonlySet<TurnState> = new Set<TurnState>(["failed", "unknownDelivery"]);
 
@@ -35,8 +33,10 @@ export default function App() {
   const load = useChat((s) => s.load);
   useEffect(() => {
     void load();
+    void useProfiles.getState().load();
   }, [load]);
   useShortcuts();
+  const editingProfiles = useProfiles((s) => s.open);
   useEffect(() => {
     void useSettings.getState().load();
     void useRecording.getState().refreshSpeech();
@@ -53,8 +53,14 @@ export default function App() {
         <ShareHidingBadge />
         <RecordingBar />
         <ErrorBanner />
-        <Conversation />
-        <Composer />
+        {editingProfiles ? (
+          <ProfileEditor />
+        ) : (
+          <>
+            <Conversation />
+            <Composer />
+          </>
+        )}
       </main>
     </div>
   );
@@ -111,6 +117,7 @@ function Sidebar() {
 
   return (
     <aside className="flex w-56 shrink-0 flex-col border-r border-neutral-200 dark:border-neutral-800">
+      <NewConversationProfile />
       <select
         aria-label="Provider for new conversations"
         className="mx-2 mt-2 rounded-md border border-neutral-300 bg-transparent px-2 py-1 text-sm dark:border-neutral-700"
@@ -408,6 +415,7 @@ function Conversation() {
           {providerLabel[detail.conversation.provider]} · {detail.conversation.model ?? "default model"}
         </span>
         <ProjectPicker projectId={detail.conversation.projectId} />
+        <ConversationProfilePicker profileId={detail.conversation.profileId} />
       </div>
       {detail.messages.map((message) => (
         <MessageView

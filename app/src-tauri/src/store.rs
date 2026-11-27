@@ -11,12 +11,16 @@ use sqlx::{
 use crate::{
     error::{AppError, AppResult},
     settings::Settings,
-    model::{Attachment, AttachmentKind, ContextReference, Conversation, Project, ConversationDetail, Message, ProviderKind, Role, TurnAttempt, TurnState},
+    model::{Attachment, AttachmentKind, ContextReference, Conversation, Profile, ProfileDocument, Project, ConversationDetail, Message, ProviderKind, Role, TurnAttempt, TurnState},
 };
 
 pub fn now_ms() -> i64 {
     let elapsed = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default();
     i64::try_from(elapsed.as_millis()).unwrap_or(i64::MAX)
+}
+
+pub fn file_name(path: &str) -> String {
+    std::path::Path::new(path).file_name().map_or_else(|| path.to_owned(), |n| n.to_string_lossy().into_owned())
 }
 
 const DEFAULT_TITLE: &str = "New conversation";
@@ -152,11 +156,7 @@ impl Store {
                 .bind(message_id)
                 .fetch_all(&self.pool)
                 .await?;
-        let named = rows.into_iter().map(|(path, text)| {
-            let name = std::path::Path::new(&path).file_name().map_or(path.clone(), |n| n.to_string_lossy().into_owned());
-            (name, text)
-        });
-        Ok(named.collect())
+        Ok(rows.into_iter().map(|(path, text)| (file_name(&path), text)).collect())
     }
 
     /// Deletes the conversation and everything that cascades from it; returns the attachment files it owned.
@@ -412,6 +412,148 @@ impl Store {
     }
 }
 
+/// Lines per searchable chunk of a profile document.
+const CHUNK_LINES: usize = 30;
+
+/// A ranked excerpt of a profile document.
+pub struct DocumentHit {
+    pub path: String,
+    pub start_line: usize,
+    pub end_line: usize,
+    pub body: String,
+}
+
+impl Store {
+    pub async fn create_profile(&self, name: &str) -> AppResult<Profile> {
+        let profile = Profile {
+            id: new_id(),
+            name: name.to_owned(),
+            instructions: String::new(),
+            project_id: None,
+            provider: None,
+            model: None,
+            created_at: now_ms(),
+        };
+        sqlx::query("INSERT INTO profiles (id, name, created_at) VALUES (?, ?, ?)")
+            .bind(&profile.id)
+            .bind(&profile.name)
+            .bind(profile.created_at)
+            .execute(&self.pool)
+            .await?;
+        Ok(profile)
+    }
+
+    pub async fn update_profile(&self, profile: &Profile) -> AppResult<Profile> {
+        let updated = sqlx::query("UPDATE profiles SET name = ?, instructions = ?, project_id = ?, provider = ?, model = ? WHERE id = ?")
+            .bind(&profile.name)
+            .bind(&profile.instructions)
+            .bind(&profile.project_id)
+            .bind(profile.provider)
+            .bind(&profile.model)
+            .bind(&profile.id)
+            .execute(&self.pool)
+            .await?
+            .rows_affected();
+        if updated == 0 {
+            return Err(AppError::NotFound(format!("profile {}", profile.id)));
+        }
+        self.profile(&profile.id).await
+    }
+
+    pub async fn profile(&self, profile_id: &str) -> AppResult<Profile> {
+        sqlx::query_as("SELECT * FROM profiles WHERE id = ?")
+            .bind(profile_id)
+            .fetch_optional(&self.pool)
+            .await?
+            .ok_or_else(|| AppError::NotFound(format!("profile {profile_id}")))
+    }
+
+    pub async fn list_profiles(&self) -> AppResult<Vec<Profile>> {
+        Ok(sqlx::query_as("SELECT * FROM profiles ORDER BY name").fetch_all(&self.pool).await?)
+    }
+
+    pub async fn delete_profile(&self, profile_id: &str) -> AppResult<()> {
+        sqlx::query("DELETE FROM profiles WHERE id = ?").bind(profile_id).execute(&self.pool).await?;
+        Ok(())
+    }
+
+    pub async fn set_conversation_profile(&self, conversation_id: &str, profile_id: Option<&str>) -> AppResult<Conversation> {
+        sqlx::query("UPDATE conversations SET profile_id = ? WHERE id = ?").bind(profile_id).bind(conversation_id).execute(&self.pool).await?;
+        self.conversation(conversation_id).await
+    }
+
+    /// Stores the document and indexes its text in line chunks.
+    pub async fn add_profile_document(&self, profile_id: &str, path: &str, text: &str) -> AppResult<ProfileDocument> {
+        let document = ProfileDocument { id: new_id(), profile_id: profile_id.to_owned(), path: path.to_owned(), created_at: now_ms() };
+        let mut tx = self.pool.begin().await?;
+        sqlx::query("INSERT INTO profile_documents (id, profile_id, path, created_at) VALUES (?, ?, ?, ?)")
+            .bind(&document.id)
+            .bind(&document.profile_id)
+            .bind(&document.path)
+            .bind(document.created_at)
+            .execute(&mut *tx)
+            .await?;
+        let lines: Vec<&str> = text.lines().collect();
+        for (index, chunk) in lines.chunks(CHUNK_LINES).enumerate() {
+            let start_line = index * CHUNK_LINES + 1;
+            sqlx::query("INSERT INTO document_chunks (body, document_id, start_line, end_line) VALUES (?, ?, ?, ?)")
+                .bind(chunk.join("\n"))
+                .bind(&document.id)
+                .bind(i64::try_from(start_line).unwrap_or(i64::MAX))
+                .bind(i64::try_from(start_line + chunk.len() - 1).unwrap_or(i64::MAX))
+                .execute(&mut *tx)
+                .await?;
+        }
+        tx.commit().await?;
+        Ok(document)
+    }
+
+    pub async fn list_profile_documents(&self, profile_id: &str) -> AppResult<Vec<ProfileDocument>> {
+        Ok(sqlx::query_as("SELECT * FROM profile_documents WHERE profile_id = ? ORDER BY created_at, id")
+            .bind(profile_id)
+            .fetch_all(&self.pool)
+            .await?)
+    }
+
+    pub async fn remove_profile_document(&self, document_id: &str) -> AppResult<()> {
+        sqlx::query("DELETE FROM profile_documents WHERE id = ?").bind(document_id).execute(&self.pool).await?;
+        Ok(())
+    }
+
+    #[cfg(test)]
+    pub async fn chunk_count(&self) -> i64 {
+        sqlx::query_scalar("SELECT count(*) FROM document_chunks").fetch_one(&self.pool).await.unwrap()
+    }
+
+    /// Best-matching chunks of `profile_id`'s documents for any of `terms`, best first.
+    pub async fn search_profile_documents(&self, profile_id: &str, terms: &[String], limit: i64) -> AppResult<Vec<DocumentHit>> {
+        if terms.is_empty() {
+            return Ok(Vec::new());
+        }
+        // Each term is quoted, so user text can never form FTS5 query syntax.
+        let query = terms.iter().map(|term| format!("\"{}\"", term.replace('"', "\"\""))).collect::<Vec<_>>().join(" OR ");
+        let rows: Vec<(String, i64, i64, String)> = sqlx::query_as(
+            "SELECT d.path, c.start_line, c.end_line, c.body FROM document_chunks c \
+             JOIN profile_documents d ON d.id = c.document_id \
+             WHERE document_chunks MATCH ? AND d.profile_id = ? ORDER BY bm25(document_chunks) LIMIT ?",
+        )
+        .bind(query)
+        .bind(profile_id)
+        .bind(limit)
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows
+            .into_iter()
+            .map(|(path, start, end, body)| DocumentHit {
+                path,
+                start_line: usize::try_from(start).unwrap_or_default(),
+                end_line: usize::try_from(end).unwrap_or_default(),
+                body,
+            })
+            .collect())
+    }
+}
+
 async fn insert_conversation(
     conn: &mut sqlx::SqliteConnection,
     provider: ProviderKind,
@@ -419,7 +561,8 @@ async fn insert_conversation(
     title: &str,
 ) -> AppResult<Conversation> {
     let now = now_ms();
-    let conversation = Conversation { id: new_id(), title: title.to_owned(), provider, model, project_id: None, created_at: now, updated_at: now };
+    let conversation =
+        Conversation { id: new_id(), title: title.to_owned(), provider, model, project_id: None, profile_id: None, created_at: now, updated_at: now };
     sqlx::query("INSERT INTO conversations (id, title, provider, model, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)")
         .bind(&conversation.id)
         .bind(&conversation.title)

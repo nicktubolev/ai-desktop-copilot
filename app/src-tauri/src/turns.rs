@@ -8,8 +8,11 @@ use crate::{
     error::{AppError, AppResult},
     model::{AttachmentKind, Message, SubmittedTurn, TurnAttempt, TurnEvent, TurnState},
     provider::{ProviderError, ProviderOutcome, Providers, TurnInput},
-    store::Store,
+    store::{file_name, Store},
 };
+
+/// Profile document chunks quoted per turn, best first.
+const PROFILE_EXCERPTS: i64 = 6;
 
 struct ActiveTurn {
     conversation_id: String,
@@ -109,9 +112,19 @@ impl Turns {
         if let Some(session) = session.as_deref().filter(|s| existing.as_deref() != Some(*s)) {
             self.store.bind_provider_session(&attempt.conversation_id, attempt.provider, session).await.map_err(stored)?;
         }
+        let profile = match conversation.profile_id.as_deref() {
+            Some(profile_id) => Some(self.store.profile(profile_id).await.map_err(stored)?),
+            None => None,
+        };
         let documents = self.store.message_documents(&user_message.id).await.map_err(stored)?;
         let mut retrieved = context::document_context(&documents, &user_message.content);
-        if let Some(project_id) = conversation.project_id.as_deref() {
+        if let Some(profile) = &profile {
+            let terms: Vec<String> = context::query_terms(&user_message.content).into_iter().collect();
+            let hits = self.store.search_profile_documents(&profile.id, &terms, PROFILE_EXCERPTS).await.map_err(stored)?;
+            retrieved.extend(context::excerpt_context(hits.into_iter().map(|hit| (file_name(&hit.path), hit.start_line, hit.end_line, hit.body))));
+        }
+        let project_id = conversation.project_id.as_deref().or(profile.as_ref().and_then(|p| p.project_id.as_deref()));
+        if let Some(project_id) = project_id {
             let project = self.store.project(project_id).await.map_err(stored)?;
             let question = user_message.content.clone();
             let from_project = tokio::task::spawn_blocking(move || context::retrieve(std::path::Path::new(&project.root_path), &question))
@@ -122,7 +135,8 @@ impl Turns {
         if !retrieved.references.is_empty() {
             self.store.set_context_references(&attempt.id, &retrieved.references).await.map_err(stored)?;
         }
-        let prompt = context::prompt_with_context(&retrieved, &user_message.content);
+        let instructions = profile.as_ref().map_or("", |p| p.instructions.as_str());
+        let prompt = context::compose_prompt(instructions, &retrieved, &user_message.content);
         let images: Vec<String> = self
             .store
             .message_attachments(&user_message.id)

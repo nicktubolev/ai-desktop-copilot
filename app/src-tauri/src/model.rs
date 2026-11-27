@@ -52,6 +52,8 @@ pub struct Conversation {
     pub model: Option<String>,
     /// Approved project whose files may be quoted into this conversation's turns.
     pub project_id: Option<String>,
+    /// Reusable profile whose instructions and documents apply to this conversation's turns.
+    pub profile_id: Option<String>,
     pub created_at: i64,
     pub updated_at: i64,
 }
@@ -104,6 +106,28 @@ pub struct TurnAttempt {
     pub context_references: Vec<ContextReference>,
     pub created_at: i64,
     pub updated_at: i64,
+}
+
+/// Reusable context: standing instructions, a document library, a project, and the provider/model for new conversations.
+#[derive(Debug, Clone, Serialize, Deserialize, specta::Type, sqlx::FromRow)]
+#[serde(rename_all = "camelCase")]
+pub struct Profile {
+    pub id: String,
+    pub name: String,
+    pub instructions: String,
+    pub project_id: Option<String>,
+    pub provider: Option<ProviderKind>,
+    pub model: Option<String>,
+    pub created_at: i64,
+}
+
+#[derive(Debug, Clone, Serialize, specta::Type, sqlx::FromRow)]
+#[serde(rename_all = "camelCase")]
+pub struct ProfileDocument {
+    pub id: String,
+    pub profile_id: String,
+    pub path: String,
+    pub created_at: i64,
 }
 
 #[derive(Debug, Clone, Serialize, specta::Type, sqlx::FromRow)]

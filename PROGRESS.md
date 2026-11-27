@@ -217,6 +217,15 @@ Probe: Tauri 2 app bundle (`CopilotProbe.app`, 4 MB) linking a Swift static libr
 - Checks run: `cargo test` 39 passed, including native PDF (generated with `cupsfilter`) and DOCX (generated with `textutil`) extraction, each refusal reason, whole-versus-excerpt selection, and a turn whose prompt carries the document text while the stored message keeps only the typed question.
 - Not yet: FTS5 index and reusable profiles; PDF page images.
 
+## Phase 4 slice 3 — reusable profiles with FTS5 search (2026-11-27)
+
+- A profile holds a name, standing instructions (including response style), an optional project, an optional preferred provider and model, and a document library (migration 7). Profiles are edited in a panel opened from the sidebar's profile picker; new conversations start with the selected profile and its provider/model, and the conversation header can switch profiles.
+- Library documents use the same local extraction and refusals as attachments. Their text is split into 30-line chunks in an SQLite FTS5 table; each turn quotes up to 6 chunks ranked by `bm25` for the question's terms, within the 24,000-character document budget. Terms are quoted, so the user's text cannot form FTS5 query syntax.
+- A turn uses the conversation's project, or the profile's project when the conversation has none. Instructions go first in the prompt as the user's own; excerpts stay in the quoted data block and appear under "Sent context".
+- Removing a document or deleting a profile drops its index entries (trigger, including the cascade); conversations that used a deleted profile continue without it.
+- Checks run: `cargo test` 42 passed. A turn on the Billing profile quotes only the matching chunk (line 91) and the instructions; switching the conversation to Travel quotes only Travel's document; a removed document leaves search, a deleted profile leaves no chunks, and hostile FTS5 syntax is harmless. Typecheck, Vitest and the frontend build are clean.
+- Not yet: semantic ranking, PDF page images.
+
 ## Assessment of the requirements
 
 The spec is careful about authorization, data boundaries and delivery semantics, and those parts hold up. Changes proposed (applied to SPEC/PLAN where marked):
@@ -242,4 +251,4 @@ The spec is careful about authorization, data boundaries and delivery semantics,
 
 ## Next handoff
 
-Remaining Phase 0: 0.4 window behaviors and Both mode; 0.5 cancellation, cleanup, VAD gate and `whisper-rs` with Metal; Claude delivery dedupe. These fold into later Phase 1/2 work. Next: hand test pass across Phases 1–2 (needs a stable signing identity so permissions survive rebuilds), then FR-10 profiles and FTS5 (document attachments are done). FR-11 deletion and cleanup are done; permission recovery is part of the hand test pass. Record each result with date, environment, steps, outcome, evidence and decision. Use **Not yet performed**, **In progress**, **Verified**, **Failed**, or **Blocked**. Keep secrets and captured content out of this file.
+Remaining Phase 0: 0.4 window behaviors and Both mode; 0.5 cancellation, cleanup, VAD gate and `whisper-rs` with Metal; Claude delivery dedupe. These fold into later Phase 1/2 work. Next: hand test pass across Phases 1–2 (needs a stable signing identity so permissions survive rebuilds), FR-10 is implemented; remaining items are P1 FR-08 reconciliation of unknown delivery, configurable shortcuts, and always-on-top/theme from FR-01. FR-11 deletion and cleanup are done; permission recovery is part of the hand test pass. Record each result with date, environment, steps, outcome, evidence and decision. Use **Not yet performed**, **In progress**, **Verified**, **Failed**, or **Blocked**. Keep secrets and captured content out of this file.

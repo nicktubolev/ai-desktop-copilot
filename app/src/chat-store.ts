@@ -9,6 +9,7 @@ import {
   type AppError,
   type Conversation,
   type ConversationDetail,
+  type Profile,
   type Project,
   type ProviderKind,
   type ProviderModel,
@@ -28,6 +29,11 @@ type ChatState = {
   projects: Project[];
   addProject: () => Promise<void>;
   setProject: (projectId: string | null) => Promise<void>;
+  /** Profile applied to conversations created from now on. */
+  newProfileId: string | null;
+  /** Selecting a profile also selects its preferred provider and model. */
+  chooseNewProfile: (profile: Profile | null) => Promise<void>;
+  setConversationProfile: (profileId: string | null) => Promise<void>;
   provider: ProviderKind;
   /** `null` uses the provider's configured default model. */
   model: string | null;
@@ -60,7 +66,7 @@ function isAppError(error: unknown): error is AppError {
   return typeof error === "object" && error !== null && "kind" in error && "message" in error;
 }
 
-function describe(error: unknown): string {
+export function describe(error: unknown): string {
   if (isAppError(error)) return error.message;
   return String(error);
 }
@@ -108,6 +114,22 @@ export const useChat = create<ChatState>()((set, get) => {
         await refresh(conversationId);
       }),
     setDraft: (draft) => set({ draft }),
+    newProfileId: null,
+
+    chooseNewProfile: async (profile) => {
+      set({ newProfileId: profile?.id ?? null });
+      if (!profile?.provider) return;
+      await get().setProvider(profile.provider);
+      set({ model: profile.model });
+    },
+
+    setConversationProfile: (profileId) =>
+      guarded(async () => {
+        const conversationId = get().detail?.conversation.id;
+        if (!conversationId) return;
+        await commands.setConversationProfile(conversationId, profileId);
+        await refresh(conversationId);
+      }),
     provider: PROVIDER_KINDS[0],
     model: null,
     models: [],
@@ -153,7 +175,9 @@ export const useChat = create<ChatState>()((set, get) => {
 
     createConversation: () =>
       guarded(async () => {
-        const conversation = await commands.createConversation(get().provider, get().model);
+        const created = await commands.createConversation(get().provider, get().model);
+        const profileId = get().newProfileId;
+        const conversation = profileId ? await commands.setConversationProfile(created.id, profileId) : created;
         set({ conversations: [conversation, ...get().conversations] });
         await get().open(conversation.id);
       }),

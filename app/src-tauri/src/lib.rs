@@ -4,6 +4,7 @@ mod context;
 mod documents;
 mod error;
 mod model;
+mod profiles;
 mod provider;
 mod recording;
 mod settings;
@@ -35,6 +36,14 @@ fn specta_builder() -> Builder<tauri::Wry> {
             commands::remove_project,
             commands::set_conversation_project,
             storage::delete_conversation,
+            profiles::list_profiles,
+            profiles::create_profile,
+            profiles::update_profile,
+            profiles::delete_profile,
+            profiles::set_conversation_profile,
+            profiles::list_profile_documents,
+            profiles::add_profile_document,
+            profiles::remove_profile_document,
             storage::discard_attachment,
             capture::capture_screen,
             documents::attach_document,

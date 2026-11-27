@@ -22,6 +22,17 @@ export const commands = {
 	setConversationProject: (conversationId: string, projectId: string | null, options?: InvokeOptions) => __TAURI_INVOKE<Conversation>("set_conversation_project", { conversationId, projectId }, options),
 	/**  Deletes the local copy only; the provider keeps its own session history. */
 	deleteConversation: (conversationId: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("delete_conversation", { conversationId }, options),
+	listProfiles: (options?: InvokeOptions) => __TAURI_INVOKE<Profile[]>("list_profiles", undefined, options),
+	createProfile: (name: string, options?: InvokeOptions) => __TAURI_INVOKE<Profile>("create_profile", { name }, options),
+	updateProfile: (profile: Profile, options?: InvokeOptions) => __TAURI_INVOKE<Profile>("update_profile", { profile }, options),
+	/**  Conversations using the profile keep their history and continue without it. */
+	deleteProfile: (profileId: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("delete_profile", { profileId }, options),
+	setConversationProfile: (conversationId: string, profileId: string | null, options?: InvokeOptions) => __TAURI_INVOKE<Conversation>("set_conversation_profile", { conversationId, profileId }, options),
+	listProfileDocuments: (profileId: string, options?: InvokeOptions) => __TAURI_INVOKE<ProfileDocument[]>("list_profile_documents", { profileId }, options),
+	/**  Extracts the file locally and indexes its text; the original file is never modified. */
+	addProfileDocument: (profileId: string, path: string, options?: InvokeOptions) => __TAURI_INVOKE<ProfileDocument>("add_profile_document", { profileId, path }, options),
+	/**  Removes the document and its index entries, so later turns can no longer quote it. */
+	removeProfileDocument: (documentId: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("remove_profile_document", { documentId }, options),
 	discardAttachment: (attachmentId: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("discard_attachment", { attachmentId }, options),
 	/**  Captures the display under the pointer as an unsent draft attachment of `conversation_id`. */
 	captureScreen: (conversationId: string, options?: InvokeOptions) => __TAURI_INVOKE<Attachment>("capture_screen", { conversationId }, options),
@@ -89,6 +100,8 @@ export type Conversation = {
 	model: string | null,
 	/**  Approved project whose files may be quoted into this conversation's turns. */
 	projectId: string | null,
+	/**  Reusable profile whose instructions and documents apply to this conversation's turns. */
+	profileId: string | null,
 	createdAt: number,
 	updatedAt: number,
 };
@@ -105,6 +118,24 @@ export type Message = {
 	conversationId: string,
 	role: Role,
 	content: string,
+	createdAt: number,
+};
+
+/**  Reusable context: standing instructions, a document library, a project, and the provider/model for new conversations. */
+export type Profile = {
+	id: string,
+	name: string,
+	instructions: string,
+	projectId: string | null,
+	provider: ProviderKind | null,
+	model: string | null,
+	createdAt: number,
+};
+
+export type ProfileDocument = {
+	id: string,
+	profileId: string,
+	path: string,
 	createdAt: number,
 };
 
