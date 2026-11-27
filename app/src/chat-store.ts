@@ -1,4 +1,5 @@
 import { Channel } from "@tauri-apps/api/core";
+import { useSettings } from "./settings-store";
 import { create } from "zustand";
 import {
   commands,
@@ -31,10 +32,15 @@ type ChatState = {
   load: () => Promise<void>;
   open: (conversationId: string) => Promise<void>;
   createConversation: () => Promise<void>;
-  submit: (text: string) => Promise<boolean>;
+  /** Sends to the open conversation unless a pinned `conversationId` is given. */
+  submit: (text: string, attachmentIds?: string[], conversationId?: string) => Promise<boolean>;
+  captureScreen: () => Promise<void>;
   cancel: () => Promise<void>;
   dismissError: () => void;
 };
+
+export const SCREENSHOT_PROMPT =
+  "Identify the task or question in this screenshot and answer it concisely. If the image is unreadable, say what is missing.";
 
 function isAppError(error: unknown): error is AppError {
   return typeof error === "object" && error !== null && "kind" in error && "message" in error;
@@ -118,8 +124,8 @@ export const useChat = create<ChatState>()((set, get) => {
         await get().open(conversation.id);
       }),
 
-    submit: async (text) => {
-      const conversationId = get().detail?.conversation.id;
+    submit: async (text, attachmentIds = [], pinnedConversationId) => {
+      const conversationId = pinnedConversationId ?? get().detail?.conversation.id;
       if (!conversationId) return false;
       // Pinned at submit time: switching conversations later cannot reroute this turn's events.
       const onEvent = new Channel<TurnEvent>();
@@ -135,7 +141,7 @@ export const useChat = create<ChatState>()((set, get) => {
       };
       onEvent.onmessage = apply;
       try {
-        const submitted = await commands.submitTurn(conversationId, text, onEvent);
+        const submitted = await commands.submitTurn(conversationId, text, attachmentIds, onEvent);
         attemptId = submitted.attempt.id;
         set({ streaming: { attemptId, conversationId, text: "" } });
         await refresh(conversationId);
@@ -146,6 +152,21 @@ export const useChat = create<ChatState>()((set, get) => {
         return false;
       }
     },
+
+    captureScreen: () =>
+      guarded(async () => {
+        if (!get().detail) await get().createConversation();
+        // Pinned now: switching conversations while capturing cannot reroute the screenshot.
+        const conversationId = get().detail?.conversation.id;
+        if (!conversationId) return;
+        const attachment = await commands.captureScreen(conversationId);
+        const autoSubmit = useSettings.getState().settings?.autoSubmitScreenshots ?? false;
+        if (autoSubmit) {
+          await get().submit(SCREENSHOT_PROMPT, [attachment.id], conversationId);
+        } else {
+          await refresh(conversationId);
+        }
+      }),
 
     cancel: () =>
       guarded(async () => {

@@ -165,6 +165,16 @@ Probe: Tauri 2 app bundle (`CopilotProbe.app`, 4 MB) linking a Swift static libr
 - Checks run: `cargo test` 17 passed (fake-server listing/model tests, import binding test); live `live_codex_lists_sessions_and_models` saw 10 models (default `gpt-6.2-sol`) and 50 sessions; `pnpm typecheck`, `pnpm test`, `pnpm build`.
 - Not yet: showing the provider's earlier history for an imported session (`thread/read`), refreshing external activity (FR-08 P1).
 
+## Phase 2 slice 1 — screenshots in chat (2026-11-27)
+
+- Swift package `app/src-tauri/swift` (linked via `swift-rs`) captures the display under the pointer with ScreenCaptureKit, excluding the app's own windows, as a PNG in `~/Library/Application Support/dev.local.aidesktopcopilot/attachments/`. Missing Screen Recording permission returns a recovery message and sends nothing.
+- ⌘⇧S or the 📷 button pins the open conversation (creating one if needed), captures, then either submits with the suggested prompt (setting "Send screenshots right away", default on, with a disclosure line) or leaves the image as a draft in the composer.
+- `attachments` table (migration 4): drafts have no `message_id`; `begin_turn` links them to the user message in the same transaction and rejects reuse. Thumbnails render through Tauri's asset protocol, scoped to the attachments folder.
+- Codex receives `localImage` items. Before sending, the adapter checks `model/list` `inputModalities` for the chosen or default model and refuses text-only models with nothing sent.
+- Settings saved by an older version get defaults for new fields.
+- Checks run: `cargo test` 20 passed; live `live_codex_reads_a_screenshot` read `ZEBRA-4417` (thread deleted afterwards); `pnpm typecheck`, `pnpm test`, `pnpm build`; debug bundle builds with the Swift library and applies migration 4.
+- Not yet: capture verified through the app by hand (needs Screen Recording granted to the app; ad-hoc builds lose it on rebuild), display picker, retry for image messages, orphaned draft cleanup.
+
 ## Assessment of the requirements
 
 The spec is careful about authorization, data boundaries and delivery semantics, and those parts hold up. Changes proposed (applied to SPEC/PLAN where marked):
@@ -190,4 +200,4 @@ The spec is careful about authorization, data boundaries and delivery semantics,
 
 ## Next handoff
 
-Remaining Phase 0: 0.4 window behaviors and Both mode; 0.5 cancellation, cleanup, VAD gate and `whisper-rs` with Metal; Claude delivery dedupe. These fold into later Phase 1/2 work. Next: Phase 2 screenshot capture into chat (Swift library from the probe, ⌘⇧S, image input to Codex), then audio and transcription. Stable code signing is still open. Record each result with date, environment, steps, outcome, evidence and decision. Use **Not yet performed**, **In progress**, **Verified**, **Failed**, or **Blocked**. Keep secrets and captured content out of this file.
+Remaining Phase 0: 0.4 window behaviors and Both mode; 0.5 cancellation, cleanup, VAD gate and `whisper-rs` with Metal; Claude delivery dedupe. These fold into later Phase 1/2 work. Next: Phase 2 audio — System/Microphone recording (Core Audio tap and AVAudioEngine from the probe), 16 kHz conversion, whisper.cpp transcription with a silence gate, then transcript submission. Stable code signing is still open. Record each result with date, environment, steps, outcome, evidence and decision. Use **Not yet performed**, **In progress**, **Verified**, **Failed**, or **Blocked**. Keep secrets and captured content out of this file.

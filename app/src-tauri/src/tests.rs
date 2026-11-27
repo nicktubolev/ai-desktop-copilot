@@ -17,7 +17,7 @@ async fn memory_store() -> Store {
 
 async fn submit(turns: &Turns, conversation_id: &str, text: &str) -> (String, mpsc::UnboundedReceiver<TurnEvent>) {
     let (tx, rx) = mpsc::unbounded_channel();
-    let submitted = turns.submit(conversation_id, text, move |event| { let _ = tx.send(event); }).await.unwrap();
+    let submitted = turns.submit(conversation_id, text, &[], move |event| { let _ = tx.send(event); }).await.unwrap();
     (submitted.attempt.id, rx)
 }
 
@@ -86,7 +86,7 @@ async fn second_turn_is_rejected_while_one_is_running() {
     let conversation = turns.store().create_conversation(ProviderKind::Fixture, None).await.unwrap();
     let (_, rx) = submit(&turns, &conversation.id, "first").await;
 
-    let second = turns.submit(&conversation.id, "second", |_| {}).await;
+    let second = turns.submit(&conversation.id, "second", &[], |_| {}).await;
     assert!(second.is_err());
     finished(rx).await;
 }
@@ -99,7 +99,7 @@ async fn reopening_marks_unfinished_turns_as_unknown_delivery() {
 
     let store = Store::open(&path).await.unwrap();
     let conversation = store.create_conversation(ProviderKind::Fixture, None).await.unwrap();
-    let (_, attempt) = store.begin_turn(&conversation.id, "sent before a crash").await.unwrap();
+    let (_, attempt) = store.begin_turn(&conversation.id, "sent before a crash", &[]).await.unwrap();
     drop(store);
 
     let reopened = Store::open(&path).await.unwrap();
@@ -116,7 +116,7 @@ async fn events_arrive_in_order_with_finished_last() {
     let log = Arc::new(Mutex::new(Vec::new()));
     let sink = log.clone();
     turns
-        .submit(&conversation.id, "order check", move |event| {
+        .submit(&conversation.id, "order check", &[], move |event| {
             let is_finished = matches!(event, TurnEvent::Finished { .. });
             sink.try_lock().unwrap().push(is_finished);
         })
@@ -142,7 +142,8 @@ async fn settings_default_off_and_persist() {
     let store = memory_store().await;
     assert!(!store.settings().await.unwrap().hide_from_screen_sharing);
 
-    let enabled = crate::settings::Settings { hide_from_screen_sharing: true };
+    let enabled = crate::settings::Settings { hide_from_screen_sharing: true, ..Default::default() };
+    assert!(store.settings().await.unwrap().auto_submit_screenshots);
     store.save_settings(&enabled).await.unwrap();
     assert_eq!(store.settings().await.unwrap(), enabled);
 }
@@ -155,4 +156,32 @@ async fn imported_session_is_bound_before_the_first_turn() {
     assert_eq!(conversation.title, "Earlier CLI work");
     let bound = store.provider_session(&conversation.id, ProviderKind::Codex).await.unwrap();
     assert_eq!(bound.as_deref(), Some("thread-from-cli"));
+}
+
+#[tokio::test]
+async fn draft_attachments_link_to_the_submitted_message_once() {
+    let store = memory_store().await;
+    let conversation = store.create_conversation(ProviderKind::Fixture, None).await.unwrap();
+    let attachment = store
+        .add_attachment(&conversation.id, crate::model::AttachmentKind::Screenshot, "/tmp/shot.png", 10, 10)
+        .await
+        .unwrap();
+
+    let (message, _) = store.begin_turn(&conversation.id, "what is this?", &[attachment.id.clone()]).await.unwrap();
+    let linked = store.message_attachments(&message.id).await.unwrap();
+    assert_eq!(linked.len(), 1);
+
+    let reused = store.begin_turn(&conversation.id, "again", &[attachment.id]).await;
+    assert!(reused.is_err());
+}
+
+#[tokio::test]
+async fn settings_saved_before_a_field_existed_keep_its_default() {
+    let pool = SqlitePoolOptions::new().max_connections(1).connect("sqlite::memory:").await.unwrap();
+    let store = Store::from_pool(pool.clone()).await.unwrap();
+    sqlx::query("INSERT INTO settings (id, value) VALUES (1, '{\"hideFromScreenSharing\":true}')").execute(&pool).await.unwrap();
+
+    let settings = store.settings().await.unwrap();
+    assert!(settings.hide_from_screen_sharing);
+    assert!(settings.auto_submit_screenshots);
 }

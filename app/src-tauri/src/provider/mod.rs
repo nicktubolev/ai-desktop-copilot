@@ -25,6 +25,8 @@ pub enum ProviderError {
 pub struct TurnInput<'a> {
     pub model: Option<&'a str>,
     pub prompt: &'a str,
+    /// Local image files sent with the prompt.
+    pub images: &'a [String],
     pub client_message_id: &'a str,
 }
 
@@ -62,10 +64,13 @@ impl Providers {
         cancel: &CancellationToken,
     ) -> Result<ProviderOutcome, ProviderError> {
         match (provider, session) {
-            (ProviderKind::Fixture, _) => fixture::run(input.prompt, on_delta, cancel).await,
+            (ProviderKind::Fixture, _) => fixture::run(input.prompt, input.images.len(), on_delta, cancel).await,
             (ProviderKind::Codex, Some(thread_id)) => {
                 let connection = self.codex.connection().await?;
-                connection.run_turn(thread_id, input.model, input.prompt, input.client_message_id, on_delta, cancel).await
+                if !input.images.is_empty() {
+                    connection.ensure_accepts_images(input.model).await?;
+                }
+                connection.run_turn(thread_id, input, on_delta, cancel).await
             }
             (ProviderKind::Codex, None) => Err(ProviderError::Failed("Codex turn has no thread".into())),
         }

@@ -15,13 +15,15 @@ pub const MAIN_WINDOW: &str = "main";
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub enum ShortcutAction {
+    CaptureScreen,
     ToggleScreenShareHiding,
     NewConversation,
     CancelTurn,
 }
 
 impl ShortcutAction {
-    const DEFAULTS: [(Self, &'static str); 3] = [
+    const DEFAULTS: [(Self, &'static str); 4] = [
+        (Self::CaptureScreen, "CommandOrControl+Shift+S"),
         (Self::ToggleScreenShareHiding, "CommandOrControl+Shift+H"),
         (Self::NewConversation, "CommandOrControl+Shift+N"),
         (Self::CancelTurn, "CommandOrControl+Shift+X"),
@@ -71,6 +73,9 @@ fn perform(app: &AppHandle, action: ShortcutAction) {
                     eprintln!("could not toggle screen-share hiding: {error}");
                 }
             });
+        }
+        ShortcutAction::CaptureScreen => {
+            let _ = ShortcutTriggered { action }.emit(app);
         }
         ShortcutAction::NewConversation | ShortcutAction::CancelTurn => {
             show_main_window(app);

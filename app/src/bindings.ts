@@ -9,12 +9,14 @@ export const commands = {
 	listConversations: (options?: InvokeOptions) => __TAURI_INVOKE<Conversation[]>("list_conversations", undefined, options),
 	createConversation: (provider: ProviderKind, model: string | null, options?: InvokeOptions) => __TAURI_INVOKE<Conversation>("create_conversation", { provider, model }, options),
 	getConversation: (conversationId: string, options?: InvokeOptions) => __TAURI_INVOKE<ConversationDetail>("get_conversation", { conversationId }, options),
-	submitTurn: (conversationId: string, text: string, onEvent: Channel<TurnEvent>, options?: InvokeOptions) => __TAURI_INVOKE<SubmittedTurn>("submit_turn", { conversationId, text, onEvent }, options),
+	submitTurn: (conversationId: string, text: string, attachmentIds: string[], onEvent: Channel<TurnEvent>, options?: InvokeOptions) => __TAURI_INVOKE<SubmittedTurn>("submit_turn", { conversationId, text, attachmentIds, onEvent }, options),
 	cancelTurn: (attemptId: string, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("cancel_turn", { attemptId }, options),
 	listProviderSessions: (provider: ProviderKind, options?: InvokeOptions) => __TAURI_INVOKE<ProviderSession[]>("list_provider_sessions", { provider }, options),
 	listModels: (provider: ProviderKind, options?: InvokeOptions) => __TAURI_INVOKE<ProviderModel[]>("list_models", { provider }, options),
 	/**  Continues a session from the provider's own client; earlier history stays with the provider. */
 	importProviderSession: (provider: ProviderKind, sessionId: string, title: string, options?: InvokeOptions) => __TAURI_INVOKE<Conversation>("import_provider_session", { provider, sessionId, title }, options),
+	/**  Captures the display under the pointer as an unsent draft attachment of `conversation_id`. */
+	captureScreen: (conversationId: string, options?: InvokeOptions) => __TAURI_INVOKE<Attachment>("capture_screen", { conversationId }, options),
 	shortcutStatus: (options?: InvokeOptions) => __TAURI_INVOKE<ShortcutStatus[]>("shortcut_status", undefined, options),
 	getSettings: (options?: InvokeOptions) => __TAURI_INVOKE<Settings>("get_settings", undefined, options),
 	updateSettings: (settings: Settings, options?: InvokeOptions) => __TAURI_INVOKE<Settings>("update_settings", { settings }, options),
@@ -30,7 +32,21 @@ export const events = {
 export const PROVIDER_KINDS = ["codex","fixture"] as const;
 
 /* Types */
-export type AppError = { kind: "notFound"; message: string } | { kind: "invalidInput"; message: string } | { kind: "database"; message: string } | { kind: "provider"; message: string };
+export type AppError = { kind: "notFound"; message: string } | { kind: "invalidInput"; message: string } | { kind: "database"; message: string } | { kind: "provider"; message: string } | { kind: "screenPermissionDenied"; message: string } | { kind: "capture"; message: string };
+
+/**  A file owned by the app. `message_id` is `None` while it is still an unsent draft. */
+export type Attachment = {
+	id: string,
+	conversationId: string,
+	messageId: string | null,
+	kind: AttachmentKind,
+	path: string,
+	width: number,
+	height: number,
+	createdAt: number,
+};
+
+export type AttachmentKind = "screenshot";
 
 export type Conversation = {
 	id: string,
@@ -46,6 +62,7 @@ export type ConversationDetail = {
 	conversation: Conversation,
 	messages: Message[],
 	attempts: TurnAttempt[],
+	attachments: Attachment[],
 };
 
 export type Message = {
@@ -62,6 +79,7 @@ export type ProviderModel = {
 	id: string,
 	displayName: string,
 	isDefault: boolean,
+	acceptsImages: boolean,
 };
 
 /**  A session that exists in the provider's own client and can be continued here. */
@@ -76,10 +94,12 @@ export type Role = "user" | "assistant";
 
 export type Settings = {
 	/**  Asks macOS to leave the window out of screen sharing and recording. Capture tools may ignore it. */
-	hideFromScreenSharing?: boolean,
+	hideFromScreenSharing: boolean,
+	/**  Sends a screenshot to the provider right after capture instead of leaving it as a draft. */
+	autoSubmitScreenshots: boolean,
 };
 
-export type ShortcutAction = "toggleScreenShareHiding" | "newConversation" | "cancelTurn";
+export type ShortcutAction = "captureScreen" | "toggleScreenShareHiding" | "newConversation" | "cancelTurn";
 
 export type ShortcutStatus = {
 	action: ShortcutAction,

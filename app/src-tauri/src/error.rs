@@ -11,6 +11,10 @@ pub enum AppError {
     Database(String),
     #[error("{0}")]
     Provider(String),
+    #[error("{0}")]
+    ScreenPermissionDenied(String),
+    #[error("capture failed: {0}")]
+    Capture(String),
 }
 
 impl From<sqlx::Error> for AppError {

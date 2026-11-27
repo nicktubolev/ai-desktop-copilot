@@ -40,6 +40,7 @@ impl Turns {
         &self,
         conversation_id: &str,
         text: &str,
+        attachment_ids: &[String],
         emit: impl Fn(TurnEvent) + Send + Sync + 'static,
     ) -> AppResult<SubmittedTurn> {
         let text = text.trim();
@@ -51,7 +52,7 @@ impl Turns {
         if busy {
             return Err(AppError::InvalidInput("a turn is already running in this conversation".into()));
         }
-        let (user_message, attempt) = self.store.begin_turn(conversation_id, text).await?;
+        let (user_message, attempt) = self.store.begin_turn(conversation_id, text, attachment_ids).await?;
         let cancel = CancellationToken::new();
         active.insert(attempt.id.clone(), ActiveTurn { conversation_id: conversation_id.to_owned(), cancel: cancel.clone() });
         drop(active);
@@ -107,7 +108,9 @@ impl Turns {
         if let Some(session) = session.as_deref().filter(|s| existing.as_deref() != Some(*s)) {
             self.store.bind_provider_session(&attempt.conversation_id, attempt.provider, session).await.map_err(stored)?;
         }
-        let input = TurnInput { model, prompt: &user_message.content, client_message_id: &user_message.id };
+        let images: Vec<String> =
+            self.store.message_attachments(&user_message.id).await.map_err(stored)?.into_iter().map(|a| a.path).collect();
+        let input = TurnInput { model, prompt: &user_message.content, images: &images, client_message_id: &user_message.id };
         self.providers.run_turn(attempt.provider, session.as_deref(), input, on_delta, cancel).await
     }
 

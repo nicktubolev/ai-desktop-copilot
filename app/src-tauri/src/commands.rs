@@ -59,10 +59,11 @@ pub async fn submit_turn(
     turns: State<'_, Turns>,
     conversation_id: String,
     text: String,
+    attachment_ids: Vec<String>,
     on_event: Channel<TurnEvent>,
 ) -> AppResult<SubmittedTurn> {
     turns
-        .submit(&conversation_id, &text, move |event| {
+        .submit(&conversation_id, &text, &attachment_ids, move |event| {
             // The window may be gone; the turn is already persisted, so a dropped event loses nothing.
             let _ = on_event.send(event);
         })

@@ -4,11 +4,19 @@ use tauri_specta::Event;
 
 use crate::{error::AppResult, shortcuts::MAIN_WINDOW, turns::Turns};
 
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, specta::Type, Event)]
-#[serde(rename_all = "camelCase", default)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type, Event)]
+#[serde(rename_all = "camelCase")]
 pub struct Settings {
     /// Asks macOS to leave the window out of screen sharing and recording. Capture tools may ignore it.
     pub hide_from_screen_sharing: bool,
+    /// Sends a screenshot to the provider right after capture instead of leaving it as a draft.
+    pub auto_submit_screenshots: bool,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self { hide_from_screen_sharing: false, auto_submit_screenshots: true }
+    }
 }
 
 /// Pushes settings that live outside the webview to the native window.

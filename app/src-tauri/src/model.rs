@@ -61,6 +61,27 @@ pub struct Message {
     pub created_at: i64,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type, sqlx::Type)]
+#[serde(rename_all = "camelCase")]
+#[sqlx(type_name = "TEXT", rename_all = "snake_case")]
+pub enum AttachmentKind {
+    Screenshot,
+}
+
+/// A file owned by the app. `message_id` is `None` while it is still an unsent draft.
+#[derive(Debug, Clone, Serialize, specta::Type, sqlx::FromRow)]
+#[serde(rename_all = "camelCase")]
+pub struct Attachment {
+    pub id: String,
+    pub conversation_id: String,
+    pub message_id: Option<String>,
+    pub kind: AttachmentKind,
+    pub path: String,
+    pub width: i64,
+    pub height: i64,
+    pub created_at: i64,
+}
+
 #[derive(Debug, Clone, Serialize, specta::Type, sqlx::FromRow)]
 #[serde(rename_all = "camelCase")]
 pub struct TurnAttempt {
@@ -81,6 +102,7 @@ pub struct ConversationDetail {
     pub conversation: Conversation,
     pub messages: Vec<Message>,
     pub attempts: Vec<TurnAttempt>,
+    pub attachments: Vec<Attachment>,
 }
 
 #[derive(Debug, Clone, Serialize, specta::Type)]
@@ -106,6 +128,7 @@ pub struct ProviderModel {
     pub id: String,
     pub display_name: String,
     pub is_default: bool,
+    pub accepts_images: bool,
 }
 
 #[derive(Debug, Clone, Serialize, specta::Type)]

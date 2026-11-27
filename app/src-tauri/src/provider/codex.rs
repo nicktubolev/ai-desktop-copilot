@@ -16,7 +16,7 @@ use tokio_util::sync::CancellationToken;
 
 use super::{
     rpc::{self, RpcClient, RpcError},
-    ProviderError, ProviderOutcome,
+    ProviderError, ProviderOutcome, TurnInput,
 };
 use crate::model::{ProviderModel, ProviderSession};
 
@@ -122,18 +122,18 @@ impl Connection {
     pub async fn run_turn(
         &self,
         thread_id: &str,
-        model: Option<&str>,
-        prompt: &str,
-        client_message_id: &str,
+        input: TurnInput<'_>,
         mut on_delta: impl FnMut(&str),
         cancel: &CancellationToken,
     ) -> Result<ProviderOutcome, ProviderError> {
         let mut events = self.rpc.subscribe();
+        let mut items = vec![json!({ "type": "text", "text": input.prompt })];
+        items.extend(input.images.iter().map(|path| json!({ "type": "localImage", "path": path })));
         let params = json!({
             "threadId": thread_id,
-            "input": [{ "type": "text", "text": prompt }],
-            "clientUserMessageId": client_message_id,
-            "model": model,
+            "input": items,
+            "clientUserMessageId": input.client_message_id,
+            "model": input.model,
         });
         let turn_id = match self.rpc.request("turn/start", params).await {
             Ok(started) => started.pointer("/turn/id").and_then(Value::as_str).unwrap_or_default().to_owned(),
@@ -217,10 +217,28 @@ impl Connection {
                 Some(ProviderModel {
                     display_name: model.get("displayName").and_then(Value::as_str).unwrap_or(&id).to_owned(),
                     is_default: model.get("isDefault").and_then(Value::as_bool).unwrap_or(false),
+                    accepts_images: model
+                        .get("inputModalities")
+                        .and_then(Value::as_array)
+                        .is_some_and(|modalities| modalities.iter().any(|m| m == "image")),
                     id,
                 })
             })
             .collect())
+    }
+
+    /// Refuses before sending when the chosen (or default) model cannot read images.
+    pub async fn ensure_accepts_images(&self, model: Option<&str>) -> Result<(), ProviderError> {
+        let models = self.list_models().await?;
+        let chosen = match model {
+            Some(id) => models.iter().find(|m| m.id == id),
+            None => models.iter().find(|m| m.is_default),
+        };
+        match chosen {
+            Some(m) if m.accepts_images => Ok(()),
+            Some(m) => Err(ProviderError::Failed(format!("{} does not accept images; nothing was sent", m.display_name))),
+            None => Err(ProviderError::Failed("could not confirm the model accepts images; nothing was sent".into())),
+        }
     }
 
     async fn interrupt(&self, thread_id: &str, turn_id: &str) {

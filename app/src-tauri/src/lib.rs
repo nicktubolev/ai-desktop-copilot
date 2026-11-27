@@ -1,3 +1,4 @@
+mod capture;
 mod commands;
 mod error;
 mod model;
@@ -24,6 +25,7 @@ fn specta_builder() -> Builder<tauri::Wry> {
             commands::list_provider_sessions,
             commands::list_models,
             commands::import_provider_session,
+            capture::capture_screen,
             shortcuts::shortcut_status,
             settings::get_settings,
             settings::update_settings,

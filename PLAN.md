@@ -27,7 +27,7 @@ Start with current official documentation and small, independent probes. Use syn
 
 ## Phase 2 — Screenshots and audio MVP
 
-- [ ] Deliver one action full-display screenshot capture with display selection, PNG/thumbnail, permission handling, configurable auto submission, and capability-aware delivery.
+- [x] Deliver one action full-display screenshot capture (display picker still open) with display selection, PNG/thumbnail, permission handling, configurable auto submission, and capability-aware delivery.
 - [ ] Deliver System/Microphone capture (Both in P1), visible recording state, duration cap, and cancellation. Convert locally and wire Whisper with model, language, progress, cleanup, and edit/resend.
 - [ ] Run the mixed media chat, permission denial, offline speech, and restart flows on real macOS.
 

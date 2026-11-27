@@ -1,8 +1,9 @@
+import { convertFileSrc } from "@tauri-apps/api/core";
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { commands, events, PROVIDER_KINDS, type Message, type ProviderKind, type TurnAttempt, type TurnState } from "./bindings";
-import { useChat } from "./chat-store";
+import { commands, events, PROVIDER_KINDS, type Attachment, type Message, type ProviderKind, type TurnAttempt, type TurnState } from "./bindings";
+import { SCREENSHOT_PROMPT, useChat } from "./chat-store";
 import { listenForSettings, useSettings } from "./settings-store";
 
 const stateNotice: Partial<Record<TurnState, string>> = {
@@ -57,6 +58,9 @@ function useShortcuts() {
     const unlisten = events.shortcutTriggered.listen(({ payload }) => {
       const chat = useChat.getState();
       switch (payload.action) {
+        case "captureScreen":
+          void chat.captureScreen();
+          break;
         case "newConversation":
           void chat.createConversation();
           break;
@@ -138,7 +142,7 @@ function Sidebar() {
           </button>
         ))}
       </nav>
-      <ShareHidingToggle />
+      <SettingsPanel />
     </aside>
   );
 }
@@ -170,12 +174,32 @@ function SessionPicker() {
   );
 }
 
-function ShareHidingToggle() {
-  const hidden = useSettings((s) => s.settings?.hideFromScreenSharing);
+function SettingsPanel() {
+  const settings = useSettings((s) => s.settings);
   const update = useSettings((s) => s.update);
-  if (hidden === undefined) return null;
+  if (!settings) return null;
   return (
-    <label className="border-t border-neutral-200 p-3 text-xs dark:border-neutral-800">
+    <div className="space-y-3 border-t border-neutral-200 p-3 text-xs dark:border-neutral-800">
+      <label className="block">
+        <span className="flex items-center gap-2">
+          <input
+            type="checkbox"
+            checked={settings.autoSubmitScreenshots}
+            onChange={(event) => void update({ autoSubmitScreenshots: event.target.checked })}
+          />
+          Send screenshots right away (⌘⇧S)
+        </span>
+        <span className="mt-1 block text-neutral-500">The full screen image goes to the provider. Turn off to review it first.</span>
+      </label>
+      <ShareHidingToggle hidden={settings.hideFromScreenSharing} />
+    </div>
+  );
+}
+
+function ShareHidingToggle({ hidden }: { hidden: boolean }) {
+  const update = useSettings((s) => s.update);
+  return (
+    <label className="block">
       <span className="flex items-center gap-2">
         <input type="checkbox" checked={hidden} onChange={(event) => void update({ hideFromScreenSharing: event.target.checked })} />
         Hide from screen sharing (⌘⇧H)
@@ -221,6 +245,10 @@ function Conversation() {
   }
 
   const attemptByUserMessage = new Map(detail.attempts.map((attempt) => [attempt.userMessageId, attempt]));
+  const attachmentsByMessage = Map.groupBy(
+    detail.attachments.filter((attachment) => attachment.messageId !== null),
+    (attachment) => attachment.messageId,
+  );
   const streamingHere = streaming?.conversationId === detail.conversation.id ? streaming : null;
 
   return (
@@ -229,7 +257,12 @@ function Conversation() {
         {providerLabel[detail.conversation.provider]} · {detail.conversation.model ?? "default model"}
       </div>
       {detail.messages.map((message) => (
-        <MessageView key={message.id} message={message} attempt={attemptByUserMessage.get(message.id)} />
+        <MessageView
+          key={message.id}
+          message={message}
+          attempt={attemptByUserMessage.get(message.id)}
+          attachments={attachmentsByMessage.get(message.id) ?? []}
+        />
       ))}
       {streamingHere && <Bubble role="assistant" content={streamingHere.text || "…"} />}
       <div ref={bottom} />
@@ -237,24 +270,42 @@ function Conversation() {
   );
 }
 
-function MessageView({ message, attempt }: { message: Message; attempt: TurnAttempt | undefined }) {
+type MessageViewProps = { message: Message; attempt: TurnAttempt | undefined; attachments: Attachment[] };
+
+function MessageView({ message, attempt, attachments }: MessageViewProps) {
   const submit = useChat((s) => s.submit);
   const notice = attempt && stateNotice[attempt.state];
 
   return (
     <div>
+      {attachments.length > 0 && <Thumbnails attachments={attachments} align="end" />}
       <Bubble role={message.role} content={message.content} />
       {notice && (
         <div className="mt-1 flex justify-end gap-2 text-xs text-neutral-500">
           <span>{notice}</span>
           {attempt.error && <span title={attempt.error}>· {attempt.error}</span>}
-          {retryable.has(attempt.state) && (
+          {retryable.has(attempt.state) && attachments.length === 0 && (
             <button className="underline" onClick={() => void submit(message.content)}>
               Send again
             </button>
           )}
         </div>
       )}
+    </div>
+  );
+}
+
+function Thumbnails({ attachments, align }: { attachments: Attachment[]; align: "start" | "end" }) {
+  return (
+    <div className={`mb-1 flex gap-2 ${align === "end" ? "justify-end" : "justify-start"}`}>
+      {attachments.map((attachment) => (
+        <img
+          key={attachment.id}
+          src={convertFileSrc(attachment.path)}
+          alt={`Screenshot ${attachment.width}×${attachment.height}`}
+          className="h-24 rounded-md border border-neutral-300 object-cover dark:border-neutral-700"
+        />
+      ))}
     </div>
   );
 }
@@ -277,13 +328,18 @@ function Bubble({ role, content }: Pick<Message, "role" | "content">) {
 function Composer() {
   const [text, setText] = useState("");
   const hasConversation = useChat((s) => s.detail !== null);
+  const allAttachments = useChat((s) => s.detail?.attachments);
+  const drafts = (allAttachments ?? []).filter((attachment) => attachment.messageId === null);
+  const captureScreen = useChat((s) => s.captureScreen);
   const streaming = useChat((s) => s.streaming);
   const submit = useChat((s) => s.submit);
   const cancel = useChat((s) => s.cancel);
 
   async function send() {
-    if (!text.trim() || streaming) return;
-    const accepted = await submit(text);
+    if (streaming) return;
+    const prompt = text.trim() || (drafts.length > 0 ? SCREENSHOT_PROMPT : "");
+    if (!prompt) return;
+    const accepted = await submit(prompt, drafts.map((draft) => draft.id));
     if (accepted) setText("");
   }
 
@@ -295,7 +351,16 @@ function Composer() {
   }
 
   return (
-    <div className="flex gap-2 border-t border-neutral-200 p-3 dark:border-neutral-800">
+    <div className="border-t border-neutral-200 p-3 dark:border-neutral-800">
+      {drafts.length > 0 && <Thumbnails attachments={drafts} align="start" />}
+      <div className="flex gap-2">
+      <button
+        className="rounded-md border px-2 text-sm"
+        title="Capture the screen under the pointer (⌘⇧S)"
+        onClick={() => void captureScreen()}
+      >
+        📷
+      </button>
       <textarea
         className="min-h-16 flex-1 resize-none rounded-md border border-neutral-300 bg-transparent p-2 text-sm dark:border-neutral-700"
         placeholder={hasConversation ? "Ask something… (⌘Enter to send)" : "Create a conversation first"}
@@ -311,12 +376,13 @@ function Composer() {
       ) : (
         <button
           className="rounded-md bg-blue-600 px-3 text-sm text-white disabled:opacity-40"
-          disabled={!hasConversation || !text.trim()}
+          disabled={!hasConversation || (!text.trim() && drafts.length === 0)}
           onClick={() => void send()}
         >
           Send
         </button>
       )}
+      </div>
     </div>
   );
 }

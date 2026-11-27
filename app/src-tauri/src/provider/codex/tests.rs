@@ -11,6 +11,10 @@ use tokio_util::sync::CancellationToken;
 use super::*;
 
 const THREAD: &str = "thread-1";
+
+fn input<'a>(model: Option<&'a str>, prompt: &'a str, client_message_id: &'a str) -> TurnInput<'a> {
+    TurnInput { model, prompt, images: &[], client_message_id }
+}
 const TURN: &str = "turn-1";
 
 /// What the fake server does after receiving `turn/start`.
@@ -61,7 +65,8 @@ fn spawn_fake(script: Script, signed_in: bool) -> (RpcClient, Fake) {
                     { "id": "app-thread", "preview": "Own thread", "cwd": "/tmp/workspace", "updatedAt": 1_700_000_100 },
                 ] } })],
                 "model/list" => vec![json!({ "id": id, "result": { "data": [
-                    { "id": "m-default", "displayName": "Default", "isDefault": true, "hidden": false },
+                    { "id": "m-default", "displayName": "Default", "isDefault": true, "hidden": false, "inputModalities": ["text", "image"] },
+                    { "id": "m-text", "displayName": "Text only", "isDefault": false, "hidden": false, "inputModalities": ["text"] },
                     { "id": "m-hidden", "displayName": "Hidden", "isDefault": false, "hidden": true },
                 ] } })],
                 "thread/start" | "thread/resume" => vec![json!({ "id": id, "result": { "thread": { "id": THREAD } } })],
@@ -114,7 +119,7 @@ async fn streams_only_this_threads_deltas_and_completes() {
     let thread = connection.ensure_thread(None, None).await.unwrap();
     let mut reply = String::new();
     let outcome = connection
-        .run_turn(&thread, Some("model-x"), "hi", "message-7", |delta| reply.push_str(delta), &CancellationToken::new())
+        .run_turn(&thread, input(Some("model-x"), "hi", "message-7"), |delta| reply.push_str(delta), &CancellationToken::new())
         .await;
 
     assert_eq!(outcome, Ok(ProviderOutcome::Completed));
@@ -149,14 +154,14 @@ async fn known_thread_is_resumed_once_per_connection() {
 #[tokio::test]
 async fn connection_lost_before_ack_is_delivery_unknown() {
     let (connection, _fake) = connected(Script::CloseBeforeAck).await;
-    let outcome = connection.run_turn(THREAD, None, "hi", "m", |_| {}, &CancellationToken::new()).await;
+    let outcome = connection.run_turn(THREAD, input(None, "hi", "m"), |_| {}, &CancellationToken::new()).await;
     assert!(matches!(outcome, Err(ProviderError::DeliveryUnknown(_))));
 }
 
 #[tokio::test]
 async fn mcp_activity_interrupts_and_fails_the_turn() {
     let (connection, fake) = connected(Script::StartMcpServer).await;
-    let outcome = connection.run_turn(THREAD, None, "hi", "m", |_| {}, &CancellationToken::new()).await;
+    let outcome = connection.run_turn(THREAD, input(None, "hi", "m"), |_| {}, &CancellationToken::new()).await;
 
     assert!(matches!(outcome, Err(ProviderError::Failed(message)) if message.contains("disabled capability")));
     assert!(fake.methods().await.contains(&"turn/interrupt".to_owned()));
@@ -167,7 +172,7 @@ async fn approval_requests_are_declined() {
     let (connection, fake) = connected(Script::AskForApproval).await;
     let cancel = CancellationToken::new();
     cancel.cancel();
-    let outcome = connection.run_turn(THREAD, None, "hi", "m", |_| {}, &cancel).await;
+    let outcome = connection.run_turn(THREAD, input(None, "hi", "m"), |_| {}, &cancel).await;
 
     assert_eq!(outcome, Ok(ProviderOutcome::Canceled));
     let replies = fake.received.lock().await.clone();
@@ -190,7 +195,7 @@ async fn live_codex_text_turn_and_resume() {
     let connection = connect(workspace.clone()).await.unwrap();
     let thread = connection.ensure_thread(None, None).await.unwrap();
     let outcome = connection
-        .run_turn(&thread, None, "Remember the synthetic word QUARTZ-LYNX-12. Reply only OK.", "live-1", |_| {}, &CancellationToken::new())
+        .run_turn(&thread, input(None, "Remember the synthetic word QUARTZ-LYNX-12. Reply only OK.", "live-1"), |_| {}, &CancellationToken::new())
         .await;
     assert_eq!(outcome, Ok(ProviderOutcome::Completed));
     drop(connection);
@@ -199,7 +204,7 @@ async fn live_codex_text_turn_and_resume() {
     resumed.ensure_thread(Some(&thread), None).await.unwrap();
     let mut reply = String::new();
     let outcome = resumed
-        .run_turn(&thread, None, "What was the synthetic word? Reply with it only.", "live-2", |d| reply.push_str(d), &CancellationToken::new())
+        .run_turn(&thread, input(None, "What was the synthetic word? Reply with it only.", "live-2"), |d| reply.push_str(d), &CancellationToken::new())
         .await;
     assert_eq!(outcome, Ok(ProviderOutcome::Completed));
     assert!(reply.contains("QUARTZ-LYNX-12"), "reply was {reply:?}");
@@ -216,8 +221,17 @@ async fn lists_external_sessions_and_visible_models() {
     assert_eq!(sessions[0].updated_at, 1_700_000_000_000);
 
     let models = connection.list_models().await.unwrap();
-    assert_eq!(models.len(), 1);
-    assert!(models[0].is_default);
+    assert_eq!(models.len(), 2);
+    assert!(models[0].is_default && models[0].accepts_images);
+    assert!(!models[1].accepts_images);
+}
+
+#[tokio::test]
+async fn images_are_refused_before_sending_to_a_text_only_model() {
+    let (connection, fake) = connected(Script::StreamAndComplete).await;
+    assert!(connection.ensure_accepts_images(None).await.is_ok());
+    assert!(matches!(connection.ensure_accepts_images(Some("m-text")).await, Err(ProviderError::Failed(_))));
+    assert!(!fake.methods().await.contains(&"turn/start".to_owned()));
 }
 
 #[tokio::test]
@@ -228,4 +242,20 @@ async fn live_codex_lists_sessions_and_models() {
     let sessions = connection.list_threads().await.unwrap();
     println!("LIVE models={} default={:?} sessions={}", models.len(), models.iter().find(|m| m.is_default).map(|m| &m.id), sessions.len());
     assert!(!models.is_empty());
+}
+
+#[tokio::test]
+#[ignore = "needs a signed-in Codex CLI and network"]
+async fn live_codex_reads_a_screenshot() {
+    let fixture = concat!(env!("CARGO_MANIFEST_DIR"), "/../../probes/codex/fixtures/synthetic.png").to_owned();
+    let connection = connect(std::env::temp_dir().join("copilot-live-codex")).await.unwrap();
+    connection.ensure_accepts_images(None).await.unwrap();
+    let thread = connection.ensure_thread(None, None).await.unwrap();
+    let images = [fixture];
+    let mut reply = String::new();
+    let input = TurnInput { model: None, prompt: "What code is in the image? Reply with the code only.", images: &images, client_message_id: "live-image" };
+    let outcome = connection.run_turn(&thread, input, |d| reply.push_str(d), &CancellationToken::new()).await;
+    println!("LIVE_THREAD_ID {thread}");
+    assert_eq!(outcome, Ok(ProviderOutcome::Completed));
+    assert!(reply.contains("ZEBRA-4417"), "reply was {reply:?}");
 }

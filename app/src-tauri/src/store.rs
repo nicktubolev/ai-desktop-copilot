@@ -11,7 +11,7 @@ use sqlx::{
 use crate::{
     error::{AppError, AppResult},
     settings::Settings,
-    model::{Conversation, ConversationDetail, Message, ProviderKind, Role, TurnAttempt, TurnState},
+    model::{Attachment, AttachmentKind, Conversation, ConversationDetail, Message, ProviderKind, Role, TurnAttempt, TurnState},
 };
 
 pub fn now_ms() -> i64 {
@@ -106,11 +106,53 @@ impl Store {
             .bind(conversation_id)
             .fetch_all(&self.pool)
             .await?;
-        Ok(ConversationDetail { conversation, messages, attempts })
+        let attachments = sqlx::query_as("SELECT * FROM attachments WHERE conversation_id = ? ORDER BY created_at, id")
+            .bind(conversation_id)
+            .fetch_all(&self.pool)
+            .await?;
+        Ok(ConversationDetail { conversation, messages, attempts, attachments })
     }
 
-    /// Persists the user message and its pending attempt together, before anything is sent.
-    pub async fn begin_turn(&self, conversation_id: &str, text: &str) -> AppResult<(Message, TurnAttempt)> {
+    pub async fn add_attachment(
+        &self,
+        conversation_id: &str,
+        kind: AttachmentKind,
+        path: &str,
+        width: i64,
+        height: i64,
+    ) -> AppResult<Attachment> {
+        let attachment = Attachment {
+            id: new_id(),
+            conversation_id: conversation_id.to_owned(),
+            message_id: None,
+            kind,
+            path: path.to_owned(),
+            width,
+            height,
+            created_at: now_ms(),
+        };
+        sqlx::query("INSERT INTO attachments (id, conversation_id, kind, path, width, height, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)")
+            .bind(&attachment.id)
+            .bind(&attachment.conversation_id)
+            .bind(attachment.kind)
+            .bind(&attachment.path)
+            .bind(attachment.width)
+            .bind(attachment.height)
+            .bind(attachment.created_at)
+            .execute(&self.pool)
+            .await?;
+        Ok(attachment)
+    }
+
+    pub async fn message_attachments(&self, message_id: &str) -> AppResult<Vec<Attachment>> {
+        Ok(sqlx::query_as("SELECT * FROM attachments WHERE message_id = ? ORDER BY created_at, id")
+            .bind(message_id)
+            .fetch_all(&self.pool)
+            .await?)
+    }
+
+    /// Persists the user message, links its draft attachments and records a pending attempt, all before anything is sent.
+    pub async fn begin_turn(&self, conversation_id: &str, text: &str, attachment_ids: &[String]) -> AppResult<(Message, TurnAttempt)> {
         let mut tx = self.pool.begin().await?;
         let conversation: Conversation = sqlx::query_as("SELECT * FROM conversations WHERE id = ?")
             .bind(conversation_id)
@@ -126,6 +168,18 @@ impl Store {
             created_at: now,
         };
         insert_message(&mut tx, &message).await?;
+        for attachment_id in attachment_ids {
+            let linked = sqlx::query("UPDATE attachments SET message_id = ? WHERE id = ? AND conversation_id = ? AND message_id IS NULL")
+                .bind(&message.id)
+                .bind(attachment_id)
+                .bind(&conversation.id)
+                .execute(&mut *tx)
+                .await?
+                .rows_affected();
+            if linked == 0 {
+                return Err(AppError::InvalidInput(format!("attachment {attachment_id} is not an unsent draft of this conversation")));
+            }
+        }
         let attempt = TurnAttempt {
             id: new_id(),
             conversation_id: conversation.id.clone(),
@@ -220,7 +274,15 @@ impl Store {
 impl Store {
     pub async fn settings(&self) -> AppResult<Settings> {
         let stored: Option<String> = sqlx::query_scalar("SELECT value FROM settings WHERE id = 1").fetch_optional(&self.pool).await?;
-        Ok(stored.and_then(|json| serde_json::from_str(&json).ok()).unwrap_or_default())
+        let Some(stored) = stored.and_then(|json| serde_json::from_str::<serde_json::Value>(&json).ok()) else {
+            return Ok(Settings::default());
+        };
+        // Settings saved by an older version lack newer fields; those keep their defaults.
+        let mut merged = serde_json::to_value(Settings::default()).map_err(|e| AppError::InvalidInput(e.to_string()))?;
+        if let (Some(merged), Some(stored)) = (merged.as_object_mut(), stored.as_object()) {
+            merged.extend(stored.clone());
+        }
+        Ok(serde_json::from_value(merged).unwrap_or_default())
     }
 
     pub async fn save_settings(&self, settings: &Settings) -> AppResult<()> {
