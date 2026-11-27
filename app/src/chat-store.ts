@@ -56,6 +56,8 @@ type ChatState = {
   /** Picks files and attaches their locally extracted text as drafts of the open conversation. */
   attachDocuments: () => Promise<void>;
   cancel: () => Promise<void>;
+  /** Copies turns made in the provider's own client into the open conversation. */
+  refreshFromProvider: () => Promise<void>;
   /** Asks the provider whether an unknown-delivery turn arrived; never resends it. */
   reconcile: (attemptId: string) => Promise<void>;
   dismissError: () => void;
@@ -273,6 +275,15 @@ export const useChat = create<ChatState>()((set, get) => {
       guarded(async () => {
         const streaming = get().streaming;
         if (streaming) await commands.cancelTurn(streaming.attemptId);
+      }),
+
+    refreshFromProvider: () =>
+      guarded(async () => {
+        const conversationId = get().detail?.conversation.id;
+        if (!conversationId) return;
+        const added = await commands.refreshConversation(conversationId);
+        await refresh(conversationId);
+        if (added === null) set({ error: "This provider cannot share its session history with the app." });
       }),
 
     reconcile: (attemptId) =>

@@ -65,6 +65,8 @@ pub struct Message {
     pub conversation_id: String,
     pub role: Role,
     pub content: String,
+    /// Set when the message was copied from a turn made in the provider's own client.
+    pub provider_turn_id: Option<String>,
     pub created_at: i64,
 }
 

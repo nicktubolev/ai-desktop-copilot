@@ -166,6 +166,24 @@ impl Turns {
         self.store.delete_conversation(conversation_id).await
     }
 
+    /// Copies turns made in the provider's own client since the last refresh. Returns `None` when the provider cannot read history.
+    pub async fn refresh_from_provider(&self, conversation_id: &str) -> AppResult<Option<usize>> {
+        let busy = self.active.lock().await.values().any(|turn| turn.conversation_id == conversation_id);
+        if busy {
+            return Err(AppError::InvalidInput("wait for the running reply before refreshing".into()));
+        }
+        let conversation = self.store.conversation(conversation_id).await?;
+        let Some(session) = self.store.provider_session(conversation_id, conversation.provider).await? else {
+            return Ok(Some(0));
+        };
+        let history =
+            self.providers.read_history(conversation.provider, &session).await.map_err(|e| AppError::Provider(e.to_string()))?;
+        match history {
+            Some(turns) => Ok(Some(self.store.import_provider_turns(conversation_id, &turns).await?)),
+            None => Ok(None),
+        }
+    }
+
     /// Resolves an unknown-delivery turn from the provider's own record, never by resending it.
     pub async fn reconcile(&self, attempt_id: &str) -> AppResult<Reconciliation> {
         let attempt = self.store.attempt(attempt_id).await?;

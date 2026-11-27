@@ -115,3 +115,11 @@ pub async fn cancel_turn(turns: State<'_, Turns>, attempt_id: String) -> AppResu
 pub async fn reconcile_turn(turns: State<'_, Turns>, attempt_id: String) -> AppResult<Reconciliation> {
     turns.reconcile(&attempt_id).await
 }
+
+/// Returns how many turns made in the provider's own client were added; `None` when the provider cannot read history.
+#[tauri::command]
+#[specta::specta]
+pub async fn refresh_conversation(turns: State<'_, Turns>, conversation_id: String) -> AppResult<Option<u32>> {
+    let added = turns.refresh_from_provider(&conversation_id).await?;
+    Ok(added.map(|count| u32::try_from(count).unwrap_or(u32::MAX)))
+}

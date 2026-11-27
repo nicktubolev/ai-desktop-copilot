@@ -12,6 +12,8 @@ export const commands = {
 	submitTurn: (conversationId: string, text: string, attachmentIds: string[], onEvent: Channel<TurnEvent>, options?: InvokeOptions) => __TAURI_INVOKE<SubmittedTurn>("submit_turn", { conversationId, text, attachmentIds, onEvent }, options),
 	cancelTurn: (attemptId: string, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("cancel_turn", { attemptId }, options),
 	reconcileTurn: (attemptId: string, options?: InvokeOptions) => __TAURI_INVOKE<Reconciliation>("reconcile_turn", { attemptId }, options),
+	/**  Returns how many turns made in the provider's own client were added; `None` when the provider cannot read history. */
+	refreshConversation: (conversationId: string, options?: InvokeOptions) => __TAURI_INVOKE<number | null>("refresh_conversation", { conversationId }, options),
 	listProviderSessions: (provider: ProviderKind, options?: InvokeOptions) => __TAURI_INVOKE<ProviderSession[]>("list_provider_sessions", { provider }, options),
 	listModels: (provider: ProviderKind, options?: InvokeOptions) => __TAURI_INVOKE<ProviderModel[]>("list_models", { provider }, options),
 	/**  Continues a session from the provider's own client; earlier history stays with the provider. */
@@ -119,6 +121,8 @@ export type Message = {
 	conversationId: string,
 	role: Role,
 	content: string,
+	/**  Set when the message was copied from a turn made in the provider's own client. */
+	providerTurnId: string | null,
 	createdAt: number,
 };
 

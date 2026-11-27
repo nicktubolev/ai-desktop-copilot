@@ -233,6 +233,12 @@ Probe: Tauri 2 app bundle (`CopilotProbe.app`, 4 MB) linking a Swift static libr
 - Checks run: `cargo test` 44 passed, including a fake-server test for all four outcomes and a test that reconciling refuses settled turns and leaves unsupported ones unchanged. The live Codex test now confirms a delivered turn is found by its client ID from a fresh process and an unknown ID is reported as not received; the test thread was deleted afterwards.
 - Not yet: showing turns added from the Codex CLI between launches (external activity refresh).
 
+## Phase 4 slice 5 — refresh from the Codex CLI (2026-11-27)
+
+- Codex conversations have **Refresh from Codex**. It reads the thread history and copies each finished turn the app did not send into the conversation, ordered by the turn's start time and labeled "From the Codex CLI". The app's own turns are recognized by their client ID; copied turns carry the provider turn ID under a unique index (migration 8), so repeated refreshes add nothing. Running turns are skipped until they finish. Refresh is refused while a reply is streaming. For an imported session this also shows the earlier CLI history.
+- Checks run: `cargo test` 46 passed, including history parsing (text, image placeholder, partial and running turns, start times) and a refresh test where the app's own turn is skipped, the CLI turn is added once, a second refresh adds nothing, and a running turn waits.
+- Not yet: warning about concurrent activity while a turn is in flight (best-effort only, since a local lock cannot bind the CLI).
+
 ## Assessment of the requirements
 
 The spec is careful about authorization, data boundaries and delivery semantics, and those parts hold up. Changes proposed (applied to SPEC/PLAN where marked):
@@ -258,4 +264,4 @@ The spec is careful about authorization, data boundaries and delivery semantics,
 
 ## Next handoff
 
-Remaining Phase 0: 0.4 window behaviors and Both mode; 0.5 cancellation, cleanup, VAD gate and `whisper-rs` with Metal; Claude delivery dedupe. These fold into later Phase 1/2 work. Next: hand test pass across Phases 1–2 (needs a stable signing identity so permissions survive rebuilds), FR-10 is implemented; remaining items are FR-08 external-activity refresh, configurable shortcuts, and always-on-top/theme from FR-01. FR-11 deletion and cleanup are done; permission recovery is part of the hand test pass. Record each result with date, environment, steps, outcome, evidence and decision. Use **Not yet performed**, **In progress**, **Verified**, **Failed**, or **Blocked**. Keep secrets and captured content out of this file.
+Remaining Phase 0: 0.4 window behaviors and Both mode; 0.5 cancellation, cleanup, VAD gate and `whisper-rs` with Metal; Claude delivery dedupe. These fold into later Phase 1/2 work. Next: hand test pass across Phases 1–2 (needs a stable signing identity so permissions survive rebuilds), FR-10 is implemented; remaining items are configurable shortcuts, and always-on-top/theme from FR-01. FR-11 deletion and cleanup are done; permission recovery is part of the hand test pass. Record each result with date, environment, steps, outcome, evidence and decision. Use **Not yet performed**, **In progress**, **Verified**, **Failed**, or **Blocked**. Keep secrets and captured content out of this file.

@@ -71,15 +71,19 @@ fn spawn_fake(script: Script, signed_in: bool) -> (RpcClient, Fake) {
                 ] } })],
                 "thread/read" => vec![json!({ "id": id, "result": { "thread": { "id": THREAD, "turns": [
                     { "id": "t1", "status": "completed", "items": [
-                        { "type": "userMessage", "id": "u1", "clientId": "delivered", "content": [] },
+                        { "type": "userMessage", "id": "u1", "clientId": "delivered", "content": [{ "type": "text", "text": "Question one" }] },
                         { "type": "agentMessage", "id": "a1", "text": "First part." },
                         { "type": "agentMessage", "id": "a2", "text": "Second part." },
                     ] },
                     { "id": "t2", "status": "interrupted", "items": [
-                        { "type": "userMessage", "id": "u2", "clientId": "cut-short", "content": [] },
+                        { "type": "userMessage", "id": "u2", "clientId": "cut-short", "content": [{ "type": "image", "url": "data:" }] },
                         { "type": "agentMessage", "id": "a3", "text": "Parti" },
                     ] },
                     { "id": "t3", "status": "inProgress", "items": [{ "type": "userMessage", "id": "u3", "clientId": "running", "content": [] }] },
+                    { "id": "t4", "status": "completed", "startedAt": 1_700_000_200, "items": [
+                        { "type": "userMessage", "id": "u4", "content": [{ "type": "text", "text": "Typed in the CLI" }] },
+                        { "type": "agentMessage", "id": "a4", "text": "CLI answer" },
+                    ] },
                 ] } } })],
                 "thread/start" | "thread/resume" => vec![json!({ "id": id, "result": { "thread": { "id": THREAD } } })],
                 "turn/interrupt" => vec![
@@ -220,11 +224,9 @@ async fn live_codex_text_turn_and_resume() {
         .await;
     assert_eq!(outcome, Ok(ProviderOutcome::Completed));
     assert!(reply.contains("QUARTZ-LYNX-12"), "reply was {reply:?}");
-    let Delivery::Received { reply: recorded, finished: true } = resumed.find_delivery(&thread, "live-2").await.unwrap() else {
-        panic!("the delivered turn was not found by its client ID");
-    };
-    assert!(recorded.contains("QUARTZ-LYNX-12"));
-    assert_eq!(resumed.find_delivery(&thread, "never-sent").await.unwrap(), Delivery::NotReceived);
+    let recorded = resumed.read_turns(&thread).await.unwrap();
+    let delivered = recorded.iter().find(|turn| turn.client_id.as_deref() == Some("live-2")).expect("found by its client ID");
+    assert!(delivered.finished && delivered.reply.contains("QUARTZ-LYNX-12"));
     println!("LIVE_THREAD_ID {thread}");
 }
 
@@ -278,12 +280,16 @@ async fn live_codex_reads_a_screenshot() {
 }
 
 #[tokio::test]
-async fn delivery_is_found_by_client_message_id_in_thread_history() {
+async fn thread_history_is_parsed_with_client_ids_and_replies() {
     let (connection, _fake) = connected(Script::StreamAndComplete).await;
-    let find = |id: &'static str| connection.find_delivery(THREAD, id);
+    let turns = connection.read_turns(THREAD).await.unwrap();
 
-    assert_eq!(find("delivered").await.unwrap(), Delivery::Received { reply: "First part.\n\nSecond part.".into(), finished: true });
-    assert_eq!(find("cut-short").await.unwrap(), Delivery::Received { reply: "Parti".into(), finished: false });
-    assert_eq!(find("running").await.unwrap(), Delivery::StillRunning);
-    assert_eq!(find("never-sent").await.unwrap(), Delivery::NotReceived);
+    let summary: Vec<_> = turns.iter().map(|t| (t.client_id.as_deref(), t.user_text.as_str(), t.reply.as_str(), t.running, t.finished)).collect();
+    assert_eq!(summary, [
+        (Some("delivered"), "Question one", "First part.\n\nSecond part.", false, true),
+        (Some("cut-short"), "[image]", "Parti", false, false),
+        (Some("running"), "", "", true, false),
+        (None, "Typed in the CLI", "CLI answer", false, true),
+    ]);
+    assert_eq!(turns[3].started_at_ms, 1_700_000_200_000);
 }

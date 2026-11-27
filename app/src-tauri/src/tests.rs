@@ -365,3 +365,35 @@ async fn reconciling_checks_only_unknown_turns_and_never_resends() {
     assert_eq!(outcome, crate::model::Reconciliation::Unsupported);
     assert_eq!(turns.store().attempt(&attempt.id).await.unwrap().state, TurnState::UnknownDelivery);
 }
+
+fn provider_turn(id: &str, client_id: Option<&str>, running: bool) -> crate::provider::ProviderTurn {
+    crate::provider::ProviderTurn {
+        id: id.into(),
+        client_id: client_id.map(str::to_owned),
+        user_text: format!("question {id}"),
+        reply: format!("answer {id}"),
+        running,
+        finished: !running,
+        started_at_ms: 1_000,
+    }
+}
+
+#[tokio::test]
+async fn refresh_imports_external_turns_once_and_never_duplicates_local_ones() {
+    let turns = Turns::new(memory_store().await, Providers::new(std::env::temp_dir()));
+    let store = turns.store();
+    let conversation = store.create_conversation(ProviderKind::Fixture, None).await.unwrap();
+    let (_, local) = reply_to(&turns, &conversation.id, "sent from the app").await;
+    let history = [
+        provider_turn("app-turn", Some(&local.user_message_id), false),
+        provider_turn("cli-turn", None, false),
+        provider_turn("cli-running", None, true),
+    ];
+
+    assert_eq!(store.import_provider_turns(&conversation.id, &history).await.unwrap(), 1);
+    assert_eq!(store.import_provider_turns(&conversation.id, &history).await.unwrap(), 0, "a second refresh adds nothing");
+
+    let contents: Vec<String> = store.conversation_detail(&conversation.id).await.unwrap().messages.into_iter().map(|m| m.content).collect();
+    assert_eq!(contents.len(), 4);
+    assert_eq!(contents[..2], ["question cli-turn", "answer cli-turn"], "imported turns sort by their provider start time");
+}

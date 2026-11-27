@@ -1,4 +1,5 @@
 use std::{
+    collections::HashSet,
     path::Path,
     time::{SystemTime, UNIX_EPOCH},
 };
@@ -10,6 +11,7 @@ use sqlx::{
 
 use crate::{
     error::{AppError, AppResult},
+    provider::ProviderTurn,
     settings::Settings,
     model::{Attachment, AttachmentKind, ContextReference, Conversation, Profile, ProfileDocument, Project, ConversationDetail, Message, ProviderKind, Role, TurnAttempt, TurnState},
 };
@@ -216,6 +218,7 @@ impl Store {
             conversation_id: conversation.id.clone(),
             role: Role::User,
             content: text.to_owned(),
+            provider_turn_id: None,
             created_at: now,
         };
         insert_message(&mut tx, &message).await?;
@@ -312,6 +315,53 @@ impl Store {
         self.conversation(conversation_id).await
     }
 
+    /// Copies finished turns made outside this app into the conversation; returns how many were added.
+    /// Turns this app sent (matched by client ID) and turns already copied are skipped.
+    pub async fn import_provider_turns(&self, conversation_id: &str, turns: &[ProviderTurn]) -> AppResult<usize> {
+        let mut tx = self.pool.begin().await?;
+        let local: HashSet<String> = sqlx::query_scalar("SELECT id FROM messages WHERE conversation_id = ?")
+            .bind(conversation_id)
+            .fetch_all(&mut *tx)
+            .await?
+            .into_iter()
+            .collect();
+        let imported: HashSet<String> =
+            sqlx::query_scalar("SELECT provider_turn_id FROM messages WHERE conversation_id = ? AND provider_turn_id IS NOT NULL")
+                .bind(conversation_id)
+                .fetch_all(&mut *tx)
+                .await?
+                .into_iter()
+                .collect();
+        let external = turns.iter().filter(|turn| {
+            let sent_here = turn.client_id.as_ref().is_some_and(|id| local.contains(id));
+            !turn.running && !sent_here && !imported.contains(&turn.id)
+        });
+        let mut added = 0;
+        for turn in external {
+            let created_at = if turn.started_at_ms > 0 { turn.started_at_ms } else { now_ms() };
+            for (role, content, offset) in [(Role::User, &turn.user_text, 0), (Role::Assistant, &turn.reply, 1)] {
+                if content.is_empty() {
+                    continue;
+                }
+                sqlx::query("INSERT INTO messages (id, conversation_id, role, content, created_at, provider_turn_id) VALUES (?, ?, ?, ?, ?, ?)")
+                    .bind(new_id())
+                    .bind(conversation_id)
+                    .bind(role)
+                    .bind(content)
+                    .bind(created_at + offset)
+                    .bind(&turn.id)
+                    .execute(&mut *tx)
+                    .await?;
+            }
+            added += 1;
+        }
+        if added > 0 {
+            touch_conversation(&mut tx, conversation_id, now_ms()).await?;
+        }
+        tx.commit().await?;
+        Ok(added)
+    }
+
     pub async fn attempt(&self, attempt_id: &str) -> AppResult<TurnAttempt> {
         sqlx::query_as("SELECT * FROM turn_attempts WHERE id = ?")
             .bind(attempt_id)
@@ -353,6 +403,7 @@ impl Store {
                 conversation_id: attempt.conversation_id.clone(),
                 role: Role::Assistant,
                 content: assistant_text.to_owned(),
+                provider_turn_id: None,
                 created_at: now,
             };
             insert_message(&mut tx, &message).await?;

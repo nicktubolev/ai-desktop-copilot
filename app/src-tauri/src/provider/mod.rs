@@ -32,6 +32,29 @@ pub enum Delivery {
     StillRunning,
 }
 
+/// One turn from the provider's own record of a session.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProviderTurn {
+    pub id: String,
+    /// The client message ID it was sent with, if any; the app's own turns carry the local message ID.
+    pub client_id: Option<String>,
+    pub user_text: String,
+    pub reply: String,
+    pub running: bool,
+    pub finished: bool,
+    pub started_at_ms: i64,
+}
+
+impl Delivery {
+    fn of(turns: &[ProviderTurn], client_message_id: &str) -> Self {
+        match turns.iter().find(|turn| turn.client_id.as_deref() == Some(client_message_id)) {
+            None => Self::NotReceived,
+            Some(turn) if turn.running => Self::StillRunning,
+            Some(turn) => Self::Received { reply: turn.reply.clone(), finished: turn.finished },
+        }
+    }
+}
+
 pub struct TurnInput<'a> {
     pub model: Option<&'a str>,
     pub prompt: &'a str,
@@ -103,7 +126,18 @@ impl Providers {
         client_message_id: &str,
     ) -> Result<Option<Delivery>, ProviderError> {
         match provider {
-            ProviderKind::Codex => Ok(Some(self.codex.connection().await?.find_delivery(session, client_message_id).await?)),
+            ProviderKind::Codex => {
+                let turns = self.codex.connection().await?.read_turns(session).await?;
+                Ok(Some(Delivery::of(&turns, client_message_id)))
+            }
+            ProviderKind::Fixture | ProviderKind::Claude => Ok(None),
+        }
+    }
+
+    /// The session's turns as the provider recorded them; `None` when the provider cannot read history.
+    pub async fn read_history(&self, provider: ProviderKind, session: &str) -> Result<Option<Vec<ProviderTurn>>, ProviderError> {
+        match provider {
+            ProviderKind::Codex => Ok(Some(self.codex.connection().await?.read_turns(session).await?)),
             ProviderKind::Fixture | ProviderKind::Claude => Ok(None),
         }
     }
@@ -129,6 +163,32 @@ impl std::fmt::Display for ProviderError {
         match self {
             Self::Failed(message) | Self::DeliveryUnknown(message) => f.write_str(message),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn turn(client_id: &str, running: bool, finished: bool) -> ProviderTurn {
+        ProviderTurn {
+            id: client_id.into(),
+            client_id: Some(client_id.into()),
+            user_text: String::new(),
+            reply: format!("reply to {client_id}"),
+            running,
+            finished,
+            started_at_ms: 0,
+        }
+    }
+
+    #[test]
+    fn delivery_is_decided_by_the_client_id_in_provider_history() {
+        let turns = [turn("done", false, true), turn("cut", false, false), turn("busy", true, false)];
+        assert_eq!(Delivery::of(&turns, "done"), Delivery::Received { reply: "reply to done".into(), finished: true });
+        assert_eq!(Delivery::of(&turns, "cut"), Delivery::Received { reply: "reply to cut".into(), finished: false });
+        assert_eq!(Delivery::of(&turns, "busy"), Delivery::StillRunning);
+        assert_eq!(Delivery::of(&turns, "lost"), Delivery::NotReceived);
     }
 }
 

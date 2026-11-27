@@ -390,6 +390,7 @@ function ErrorBanner() {
 
 function Conversation() {
   const detail = useChat((s) => s.detail);
+  const refreshFromProvider = useChat((s) => s.refreshFromProvider);
   const streaming = useChat((s) => s.streaming);
   const bottom = useRef<HTMLDivElement>(null);
 
@@ -416,6 +417,11 @@ function Conversation() {
         </span>
         <ProjectPicker projectId={detail.conversation.projectId} />
         <ConversationProfilePicker profileId={detail.conversation.profileId} />
+        {detail.conversation.provider === "codex" && (
+          <button className="underline" title="Add turns made in the Codex CLI to this conversation" onClick={() => void refreshFromProvider()}>
+            Refresh from Codex
+          </button>
+        )}
       </div>
       {detail.messages.map((message) => (
         <MessageView
@@ -471,6 +477,9 @@ function MessageView({ message, attempt, attachments }: MessageViewProps) {
     <div>
       {attachments.length > 0 && <AttachmentList attachments={attachments} align="end" />}
       <Bubble role={message.role} content={message.content} />
+      {message.providerTurnId !== null && (
+        <div className={`mt-1 text-xs text-neutral-500 ${message.role === "user" ? "text-right" : ""}`}>From the Codex CLI</div>
+      )}
       {attempt && attempt.contextReferences.length > 0 && (
         <div className="mt-1 text-right text-xs text-neutral-500" title="Project excerpts sent with this message">
           Sent context: {attempt.contextReferences.map((r) => `${r.path}:${r.startLine}-${r.endLine}`).join(", ")}

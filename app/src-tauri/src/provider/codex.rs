@@ -16,7 +16,7 @@ use tokio_util::sync::CancellationToken;
 
 use super::{
     rpc::{self, RpcClient, RpcError},
-    Delivery, ProviderError, ProviderOutcome, TurnInput,
+    ProviderError, ProviderOutcome, ProviderTurn, TurnInput,
 };
 use crate::model::{ProviderModel, ProviderSession};
 
@@ -187,14 +187,10 @@ impl Connection {
     }
 
     /// Sessions from the user's own Codex clients; the app's own threads are already in its history.
-    /// Looks the message up in the thread's persisted history by the `clientUserMessageId` sent with it.
-    pub async fn find_delivery(&self, thread_id: &str, client_message_id: &str) -> Result<Delivery, ProviderError> {
-        let read = self
-            .rpc
-            .request("thread/read", json!({ "threadId": thread_id, "includeTurns": true }))
-            .await
-            .map_err(startup_error)?;
-        Ok(delivery_in(&read["thread"], client_message_id))
+    /// Reads the thread's persisted turns, including ones sent from other Codex clients.
+    pub async fn read_turns(&self, thread_id: &str) -> Result<Vec<ProviderTurn>, ProviderError> {
+        let read = self.rpc.request("thread/read", json!({ "threadId": thread_id, "includeTurns": true })).await.map_err(startup_error)?;
+        Ok(parse_turns(&read["thread"]))
     }
 
     pub async fn list_threads(&self) -> Result<Vec<ProviderSession>, ProviderError> {
@@ -261,19 +257,35 @@ impl Connection {
     }
 }
 
-fn delivery_in(thread: &Value, client_message_id: &str) -> Delivery {
+fn parse_turns(thread: &Value) -> Vec<ProviderTurn> {
     let turns = thread["turns"].as_array().map(Vec::as_slice).unwrap_or_default();
-    let sent_in = |turn: &&Value| {
-        let items = turn["items"].as_array().map(Vec::as_slice).unwrap_or_default();
-        items.iter().any(|item| item["type"] == "userMessage" && item["clientId"] == client_message_id)
-    };
-    let Some(turn) = turns.iter().find(sent_in) else { return Delivery::NotReceived };
-    if turn["status"] == "inProgress" {
-        return Delivery::StillRunning;
-    }
-    let items = turn["items"].as_array().map(Vec::as_slice).unwrap_or_default();
-    let replies: Vec<&str> = items.iter().filter(|item| item["type"] == "agentMessage").filter_map(|item| item["text"].as_str()).collect();
-    Delivery::Received { reply: replies.join("\n\n"), finished: turn["status"] == "completed" }
+    turns
+        .iter()
+        .filter_map(|turn| {
+            let items = turn["items"].as_array().map(Vec::as_slice).unwrap_or_default();
+            let user = items.iter().find(|item| item["type"] == "userMessage")?;
+            let inputs = user["content"].as_array().map(Vec::as_slice).unwrap_or_default();
+            let user_text: Vec<&str> = inputs
+                .iter()
+                .map(|input| match input["type"].as_str() {
+                    Some("text") => input["text"].as_str().unwrap_or_default(),
+                    Some("image" | "localImage") => "[image]",
+                    _ => "[attachment]",
+                })
+                .collect();
+            let replies: Vec<&str> =
+                items.iter().filter(|item| item["type"] == "agentMessage").filter_map(|item| item["text"].as_str()).collect();
+            Some(ProviderTurn {
+                id: turn["id"].as_str()?.to_owned(),
+                client_id: user["clientId"].as_str().map(str::to_owned),
+                user_text: user_text.join("\n"),
+                reply: replies.join("\n\n"),
+                running: turn["status"] == "inProgress",
+                finished: turn["status"] == "completed",
+                started_at_ms: turn["startedAt"].as_i64().unwrap_or_default() * 1000,
+            })
+        })
+        .collect()
 }
 
 fn lockdown_violation(method: &str, params: &Value) -> Option<String> {
