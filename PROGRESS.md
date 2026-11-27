@@ -105,7 +105,7 @@ Probe: the unmodified `claude` 2.1.326 binary, `claude -p --input-format stream-
 3. Two runs sat in `requesting` with no output for over 60 s, and one resume run returned nothing within 120 s; retries succeeded. The adapter needs a first-token timeout that interrupts and marks the turn failed (or unknown delivery once the user message may have been accepted).
 4. Interrupt reports `is_error: true` with exit code 1; the adapter must map this to `canceled`, not `failed`.
 
-**Open within 0.3:** whether a stream-json user message carries a client ID that persists in the session (needed for no-replay reconciliation like Codex's `clientUserMessageId`); PDF/document blocks; signed-out and quota errors. Probe sessions were deleted from `~/.claude/projects` afterwards.
+**Open within 0.3:** (client ID persistence resolved in Phase 4 slice 10) PDF/document blocks; signed-out and quota errors. Probe sessions were deleted from `~/.claude/projects` afterwards.
 
 ## Phase 0.4 results — native capture
 
@@ -264,6 +264,12 @@ Probe: Tauri 2 app bundle (`CopilotProbe.app`, 4 MB) linking a Swift static libr
 - **Names and terms you often say** (up to 400 characters) are passed to whisper as `--prompt`, which biases spelling toward them.
 - Checks run: `cargo test` 48 passed; the live Ukrainian fixture still transcribes with a vocabulary hint; typecheck and Vitest clean. Not yet verified: downloading and using the medium model.
 
+## Phase 4 slice 10 — Claude unknown-delivery reconciliation (2026-11-27)
+
+- Probe: a stream-json user message's `uuid` is stored on the matching `user` record of Claude Code's session transcript (`~/.claude/projects/<encoded cwd>/<session>.jsonl`). Assistant records follow it, and the finished reply carries `stop_reason: end_turn`.
+- The app now sends each Claude turn with `uuid` = the local message ID. **Check with Claude** reads that transcript (read-only; the app never writes it) and applies the same outcomes as Codex: received and finished, received but unfinished, or never received. The transcript format is undocumented, so a missing file reports "cannot look the message up" instead of guessing.
+- Checks run: `cargo test` 49 passed, including transcript parsing. The live Claude test confirms a real turn is found by its client uuid and an unknown uuid reads as never received; its session folder was deleted afterwards.
+
 ## Assessment of the requirements
 
 The spec is careful about authorization, data boundaries and delivery semantics, and those parts hold up. Changes proposed (applied to SPEC/PLAN where marked):
@@ -290,7 +296,7 @@ None.
 
 ## Next handoff
 
-Implemented: Phases 1–3 and FR-08 (resume, reconcile, CLI refresh), FR-09, FR-10, FR-11 deletion and cleanup, FR-01 always-on-top and theme, and configurable shortcuts. Remaining roadmap items are P1: Claude delivery dedupe, and the external-activity warning.
+Implemented: Phases 1–3 and FR-08 (resume, reconcile, CLI refresh), FR-09, FR-10, FR-11 deletion and cleanup, FR-01 always-on-top and theme, and configurable shortcuts. Remaining roadmap item is the P1 external-activity warning.
 
 **Hand test pass (Not yet performed).** Builds are signed with the stable local identity, so permissions granted once persist across rebuilds. Earlier ad-hoc permission entries were reset. Check:
 

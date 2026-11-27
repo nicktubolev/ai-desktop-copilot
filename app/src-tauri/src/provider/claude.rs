@@ -13,7 +13,7 @@ use tokio::{
 };
 use tokio_util::sync::CancellationToken;
 
-use super::{ProviderError, ProviderOutcome, TurnInput};
+use super::{Delivery, ProviderError, ProviderOutcome, TurnInput};
 use crate::model::ProviderModel;
 
 
@@ -152,6 +152,39 @@ impl ClaudeProvider {
     }
 }
 
+/// Reads Claude Code's own transcript of `session_id` (never written by this app) to learn whether the message
+/// sent with `client_message_id` as its `uuid` arrived. `None` when no transcript is found; the format is
+/// undocumented, so this is best effort.
+pub fn find_delivery(session_id: &str, client_message_id: &str) -> Option<Delivery> {
+    let projects = PathBuf::from(std::env::var_os("HOME")?).join(".claude/projects");
+    let transcript = std::fs::read_dir(projects)
+        .ok()?
+        .flatten()
+        .map(|dir| dir.path().join(format!("{session_id}.jsonl")))
+        .find(|path| path.is_file())?;
+    let text = std::fs::read_to_string(transcript).ok()?;
+    Some(delivery_in_transcript(&text, client_message_id))
+}
+
+fn delivery_in_transcript(transcript: &str, client_message_id: &str) -> Delivery {
+    let records: Vec<Value> = transcript.lines().filter_map(|line| serde_json::from_str(line).ok()).collect();
+    let Some(sent) = records.iter().position(|r| r["type"] == "user" && r["uuid"] == client_message_id) else {
+        return Delivery::NotReceived;
+    };
+    // The reply runs until the next prompt; tool results are also `user` records but carry no text prompt.
+    let is_prompt = |r: &Value| r["type"] == "user" && r["message"]["content"].as_array().is_some_and(|c| c.iter().any(|b| b["type"] == "text"));
+    let turn = records[sent + 1..].iter().take_while(|r| !is_prompt(r));
+    let replies: Vec<&Value> = turn.filter(|r| r["type"] == "assistant").collect();
+    let text: Vec<&str> = replies
+        .iter()
+        .flat_map(|r| r["message"]["content"].as_array().map(Vec::as_slice).unwrap_or_default())
+        .filter(|block| block["type"] == "text")
+        .filter_map(|block| block["text"].as_str())
+        .collect();
+    let finished = replies.last().is_some_and(|r| r["message"]["stop_reason"] == "end_turn");
+    Delivery::Received { reply: text.join(""), finished }
+}
+
 fn lockdown_violation(init: &Value) -> Option<String> {
     let non_empty = |key: &str| init[key].as_array().is_some_and(|items| !items.is_empty());
     if non_empty("tools") {
@@ -168,7 +201,8 @@ fn user_message(input: &TurnInput<'_>) -> Result<Value, ProviderError> {
     for path in input.images {
         content.push(image_block(Path::new(path))?);
     }
-    Ok(json!({ "type": "user", "message": { "role": "user", "content": content } }))
+    // The `uuid` is kept in Claude Code's transcript, which lets an unknown delivery be checked later.
+    Ok(json!({ "type": "user", "uuid": input.client_message_id, "message": { "role": "user", "content": content } }))
 }
 
 fn image_block(path: &Path) -> Result<Value, ProviderError> {

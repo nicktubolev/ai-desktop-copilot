@@ -113,13 +113,38 @@ async fn live_claude_new_session_then_resume() {
     let workspace = std::env::temp_dir().join("copilot-live-claude");
     let claude = ClaudeProvider::new(workspace.clone());
     let session = uuid::Uuid::now_v7().to_string();
-    let first = TurnInput { model: Some("haiku"), prompt: "Remember the synthetic word OPAL-MANTIS-27. Reply only OK.", images: &[], client_message_id: "l1", new_session: true };
+    let (first_id, second_id) = (uuid::Uuid::now_v7().to_string(), uuid::Uuid::now_v7().to_string());
+    let first = TurnInput { model: Some("haiku"), prompt: "Remember the synthetic word OPAL-MANTIS-27. Reply only OK.", images: &[], client_message_id: &first_id, new_session: true };
     assert_eq!(claude.run_turn(&session, first, |_| {}, &CancellationToken::new()).await, Ok(ProviderOutcome::Completed));
 
     let mut reply = String::new();
-    let second = TurnInput { model: Some("haiku"), prompt: "What was the synthetic word? Reply with it only.", images: &[], client_message_id: "l2", new_session: false };
+    let second = TurnInput { model: Some("haiku"), prompt: "What was the synthetic word? Reply with it only.", images: &[], client_message_id: &second_id, new_session: false };
     let outcome = claude.run_turn(&session, second, |d| reply.push_str(d), &CancellationToken::new()).await;
     println!("LIVE_CLAUDE_WORKSPACE {}", workspace.canonicalize().unwrap().display());
     assert_eq!(outcome, Ok(ProviderOutcome::Completed));
     assert!(reply.contains("OPAL-MANTIS-27"), "reply was {reply:?}");
+    let Some(Delivery::Received { reply: recorded, finished: true }) = find_delivery(&session, &second_id) else {
+        panic!("the delivered turn was not found in the transcript by its client uuid");
+    };
+    assert!(recorded.contains("OPAL-MANTIS-27"));
+    assert_eq!(find_delivery(&session, "never-sent"), Some(Delivery::NotReceived));
+}
+
+#[test]
+fn delivery_is_read_from_the_transcript_by_the_client_uuid() {
+    let record = |value: serde_json::Value| value.to_string();
+    let transcript = [
+        record(json!({ "type": "queue-operation" })),
+        record(json!({ "type": "user", "uuid": "done", "message": { "content": [{ "type": "text", "text": "Q1" }] } })),
+        record(json!({ "type": "attachment", "uuid": "x" })),
+        record(json!({ "type": "assistant", "message": { "content": [{ "type": "text", "text": "Red\nBlue" }], "stop_reason": "end_turn" } })),
+        record(json!({ "type": "user", "uuid": "cut", "message": { "content": [{ "type": "text", "text": "Q2" }] } })),
+        record(json!({ "type": "assistant", "message": { "content": [{ "type": "text", "text": "Parti" }], "stop_reason": null } })),
+        "not json".to_owned(),
+    ]
+    .join("\n");
+
+    assert_eq!(delivery_in_transcript(&transcript, "done"), Delivery::Received { reply: "Red\nBlue".into(), finished: true });
+    assert_eq!(delivery_in_transcript(&transcript, "cut"), Delivery::Received { reply: "Parti".into(), finished: false });
+    assert_eq!(delivery_in_transcript(&transcript, "lost"), Delivery::NotReceived);
 }

@@ -535,7 +535,7 @@ function MessageView({ message, attempt, attachments }: MessageViewProps) {
         <div className="mt-1 flex justify-end gap-2 text-xs text-neutral-500">
           <span>{notice}</span>
           {attempt.error && <span title={attempt.error}>· {attempt.error}</span>}
-          {attempt.state === "unknownDelivery" && attempt.provider === "codex" && (
+          {attempt.state === "unknownDelivery" && attempt.provider !== "fixture" && (
             <button className="underline" onClick={() => void reconcile(attempt.id)}>
               Check with {providerLabel[attempt.provider]}
             </button>

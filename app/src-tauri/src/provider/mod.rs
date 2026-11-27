@@ -130,7 +130,8 @@ impl Providers {
                 let turns = self.codex.connection().await?.read_turns(session).await?;
                 Ok(Some(Delivery::of(&turns, client_message_id)))
             }
-            ProviderKind::Fixture | ProviderKind::Claude => Ok(None),
+            ProviderKind::Claude => Ok(claude::find_delivery(session, client_message_id)),
+            ProviderKind::Fixture => Ok(None),
         }
     }
 
