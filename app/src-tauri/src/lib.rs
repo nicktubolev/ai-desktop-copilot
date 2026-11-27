@@ -67,6 +67,7 @@ fn specta_builder() -> Builder<tauri::Wry> {
         .constant("DOCUMENT_EXTENSIONS", [documents::TEXT_EXTENSIONS, documents::RICH_EXTENSIONS].concat())
         .constant("RECORDING_SOURCES", recording::RecordingSource::ALL)
         .constant("TRANSCRIPTION_LANGUAGES", speech::TranscriptionLanguage::ALL)
+        .constant("THEMES", settings::Theme::ALL)
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -82,13 +83,13 @@ pub fn run() {
         .invoke_handler(builder.invoke_handler())
         .setup(move |app| {
             builder.mount_events(app);
-            shortcuts::register_defaults(app.handle());
             recording::clean_abandoned_audio(app.handle());
             let data_dir = app.path().app_data_dir()?;
             std::fs::create_dir_all(&data_dir)?;
             let store = tauri::async_runtime::block_on(store::Store::open(&data_dir.join("copilot.db")))?;
             let saved = tauri::async_runtime::block_on(store.settings())?;
             settings::apply(app.handle(), &saved);
+            shortcuts::register(app.handle(), &saved.shortcuts);
             if let Err(error) = tauri::async_runtime::block_on(storage::sweep(&store, &storage::attachments_dir(app.handle())?)) {
                 eprintln!("attachment cleanup skipped: {error}");
             }

@@ -2,7 +2,13 @@ use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager, State};
 use tauri_specta::Event;
 
-use crate::{error::AppResult, recording::RecordingSource, shortcuts::MAIN_WINDOW, speech::TranscriptionLanguage, turns::Turns};
+use crate::{
+    error::{AppError, AppResult},
+    recording::RecordingSource,
+    shortcuts::{self, default_bindings, ShortcutBinding, MAIN_WINDOW},
+    speech::TranscriptionLanguage,
+    turns::Turns,
+};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type, Event)]
 #[serde(rename_all = "camelCase")]
@@ -17,6 +23,22 @@ pub struct Settings {
     pub auto_submit_transcripts: bool,
     /// Recording stops automatically after this many seconds.
     pub recording_cap_seconds: u32,
+    /// Keeps the window above other apps' windows.
+    pub always_on_top: bool,
+    pub theme: Theme,
+    pub shortcuts: Vec<ShortcutBinding>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub enum Theme {
+    System,
+    Light,
+    Dark,
+}
+
+impl Theme {
+    pub const ALL: [Self; 3] = [Self::System, Self::Light, Self::Dark];
 }
 
 impl Default for Settings {
@@ -28,6 +50,9 @@ impl Default for Settings {
             transcription_language: TranscriptionLanguage::Auto,
             auto_submit_transcripts: true,
             recording_cap_seconds: 300,
+            always_on_top: false,
+            theme: Theme::System,
+            shortcuts: default_bindings(),
         }
     }
 }
@@ -36,12 +61,27 @@ impl Default for Settings {
 pub fn apply(app: &AppHandle, settings: &Settings) {
     if let Some(window) = app.get_webview_window(MAIN_WINDOW) {
         let _ = window.set_content_protected(settings.hide_from_screen_sharing);
+        let _ = window.set_always_on_top(settings.always_on_top);
+        // The webview's prefers-color-scheme follows the window appearance, so this themes the UI too.
+        let _ = window.set_theme(match settings.theme {
+            Theme::System => None,
+            Theme::Light => Some(tauri::Theme::Light),
+            Theme::Dark => Some(tauri::Theme::Dark),
+        });
     }
 }
 
-pub async fn save(app: &AppHandle, settings: Settings) -> AppResult<Settings> {
-    app.state::<Turns>().store().save_settings(&settings).await?;
+pub async fn save(app: &AppHandle, mut settings: Settings) -> AppResult<Settings> {
+    settings.shortcuts = shortcuts::effective(&settings.shortcuts);
+    shortcuts::validate(&settings.shortcuts).map_err(AppError::InvalidInput)?;
+    let store = app.state::<Turns>().store().clone();
+    let previous = store.settings().await?;
+    store.save_settings(&settings).await?;
     apply(app, &settings);
+    // Only on change: the screen-share shortcut saves settings from inside its own handler.
+    if previous.shortcuts != settings.shortcuts {
+        shortcuts::register(app, &settings.shortcuts);
+    }
     let _ = settings.clone().emit(app);
     Ok(settings)
 }

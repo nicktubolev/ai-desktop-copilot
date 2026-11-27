@@ -66,6 +66,8 @@ export const PROVIDER_KINDS = ["codex","claude","fixture"] as const;
 
 export const RECORDING_SOURCES = ["system","microphone"] as const;
 
+export const THEMES = ["system","light","dark"] as const;
+
 export const TRANSCRIPTION_LANGUAGES = ["auto","en","uk","pl"] as const;
 
 /* Types */
@@ -210,9 +212,19 @@ export type Settings = {
 	autoSubmitTranscripts: boolean,
 	/**  Recording stops automatically after this many seconds. */
 	recordingCapSeconds: number,
+	/**  Keeps the window above other apps' windows. */
+	alwaysOnTop: boolean,
+	theme: Theme,
+	shortcuts: ShortcutBinding[],
 };
 
 export type ShortcutAction = "captureScreen" | "toggleRecording" | "toggleScreenShareHiding" | "newConversation" | "cancelTurn";
+
+export type ShortcutBinding = {
+	action: ShortcutAction,
+	/**  Tauri accelerator, for example `CommandOrControl+Shift+S`. */
+	accelerator: string,
+};
 
 export type ShortcutStatus = {
 	action: ShortcutAction,
@@ -235,6 +247,8 @@ export type SubmittedTurn = {
 	attempt: TurnAttempt,
 	userMessage: Message,
 };
+
+export type Theme = "system" | "light" | "dark";
 
 export type TranscriptionLanguage = "auto" | "en" | "uk" | "pl";
 

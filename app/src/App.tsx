@@ -17,6 +17,7 @@ import { SCREENSHOT_PROMPT, useChat } from "./chat-store";
 import { providerLabel } from "./labels";
 import { ConversationProfilePicker, NewConversationProfile, ProfileEditor } from "./Profiles";
 import { useProfiles } from "./profiles-store";
+import { WindowSettings } from "./WindowSettings";
 import { listenForSettings, useSettings } from "./settings-store";
 import { listenForRecordings, useRecording } from "./recording-store";
 
@@ -259,6 +260,7 @@ function SettingsPanel() {
       </label>
       <SpeechSettings />
       <ShareHidingToggle hidden={settings.hideFromScreenSharing} />
+      <WindowSettings />
     </div>
   );
 }

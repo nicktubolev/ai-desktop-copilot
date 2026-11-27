@@ -436,7 +436,9 @@ impl Store {
         if let (Some(merged), Some(stored)) = (merged.as_object_mut(), stored.as_object()) {
             merged.extend(stored.clone());
         }
-        Ok(serde_json::from_value(merged).unwrap_or_default())
+        let mut settings: Settings = serde_json::from_value(merged).unwrap_or_default();
+        settings.shortcuts = crate::shortcuts::effective(&settings.shortcuts);
+        Ok(settings)
     }
 
     pub async fn save_settings(&self, settings: &Settings) -> AppResult<()> {

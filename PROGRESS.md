@@ -239,6 +239,13 @@ Probe: Tauri 2 app bundle (`CopilotProbe.app`, 4 MB) linking a Swift static libr
 - Checks run: `cargo test` 46 passed, including history parsing (text, image placeholder, partial and running turns, start times) and a refresh test where the app's own turn is skipped, the CLI turn is added once, a second refresh adds nothing, and a running turn waits.
 - Not yet: warning about concurrent activity while a turn is in flight (best-effort only, since a local lock cannot bind the CLI).
 
+## Phase 4 slice 6 — window options and configurable shortcuts (2026-11-27)
+
+- Settings add **Keep window on top** (`set_always_on_top`) and **Theme** (Match macOS, Light, Dark via `set_theme`; the webview's `prefers-color-scheme` follows the window appearance, so the Tailwind `dark:` styles switch with it). Both persist and apply at startup.
+- Shortcuts are editable: click a shortcut, press the new keys, Esc cancels, and Restore defaults resets them. The backend rejects invalid accelerators, ones without Command/Control/Option, system- or app-reserved combinations (⌘Space, ⌃Space, ⌘Tab, ⌘Q/W/H/M/A/C/V/X/Z, ⌘⇧3/4/5, ⌘⌥Esc) and duplicates, and re-registers only when the bindings change. Shortcuts macOS refuses to register are outlined in red with the reason. Settings saved before an action existed get that action's default.
+- `tauri-plugin-window-state` restores the saved position only when a connected display contains it, which covers FR-01's "restore on a visible display".
+- Checks run: `cargo test` 48 passed (validation reasons, default fallback); Vitest 6 passed (accelerator building, modifier-only presses, macOS symbol display); typecheck clean.
+
 ## Assessment of the requirements
 
 The spec is careful about authorization, data boundaries and delivery semantics, and those parts hold up. Changes proposed (applied to SPEC/PLAN where marked):
@@ -264,4 +271,4 @@ The spec is careful about authorization, data boundaries and delivery semantics,
 
 ## Next handoff
 
-Remaining Phase 0: 0.4 window behaviors and Both mode; 0.5 cancellation, cleanup, VAD gate and `whisper-rs` with Metal; Claude delivery dedupe. These fold into later Phase 1/2 work. Next: hand test pass across Phases 1–2 (needs a stable signing identity so permissions survive rebuilds), FR-10 is implemented; remaining items are configurable shortcuts, and always-on-top/theme from FR-01. FR-11 deletion and cleanup are done; permission recovery is part of the hand test pass. Record each result with date, environment, steps, outcome, evidence and decision. Use **Not yet performed**, **In progress**, **Verified**, **Failed**, or **Blocked**. Keep secrets and captured content out of this file.
+Remaining Phase 0: 0.4 window behaviors and Both mode; 0.5 cancellation, cleanup, VAD gate and `whisper-rs` with Metal; Claude delivery dedupe. These fold into later Phase 1/2 work. Next: hand test pass across Phases 1–2 (needs a stable signing identity so permissions survive rebuilds), FR-10 is implemented; the remaining roadmap items are P1 (opacity, menu bar mode, Both audio mode, vocabulary hints). FR-11 deletion and cleanup are done; permission recovery is part of the hand test pass. Record each result with date, environment, steps, outcome, evidence and decision. Use **Not yet performed**, **In progress**, **Verified**, **Failed**, or **Blocked**. Keep secrets and captured content out of this file.
