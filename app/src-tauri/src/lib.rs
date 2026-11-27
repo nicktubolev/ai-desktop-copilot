@@ -28,6 +28,7 @@ fn specta_builder() -> Builder<tauri::Wry> {
             commands::get_conversation,
             commands::submit_turn,
             commands::cancel_turn,
+            commands::reconcile_turn,
             commands::list_provider_sessions,
             commands::list_models,
             commands::import_provider_session,

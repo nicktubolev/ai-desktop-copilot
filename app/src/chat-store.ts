@@ -56,6 +56,8 @@ type ChatState = {
   /** Picks files and attaches their locally extracted text as drafts of the open conversation. */
   attachDocuments: () => Promise<void>;
   cancel: () => Promise<void>;
+  /** Asks the provider whether an unknown-delivery turn arrived; never resends it. */
+  reconcile: (attemptId: string) => Promise<void>;
   dismissError: () => void;
 };
 
@@ -271,6 +273,15 @@ export const useChat = create<ChatState>()((set, get) => {
       guarded(async () => {
         const streaming = get().streaming;
         if (streaming) await commands.cancelTurn(streaming.attemptId);
+      }),
+
+    reconcile: (attemptId) =>
+      guarded(async () => {
+        const conversationId = get().detail?.conversation.id;
+        const outcome = await commands.reconcileTurn(attemptId);
+        if (conversationId) await refresh(conversationId);
+        if (outcome === "stillRunning") set({ error: "The provider is still answering this message. Check again shortly." });
+        if (outcome === "unsupported") set({ error: "This provider cannot look the message up. Send it again only if you know it was lost." });
       }),
 
     dismissError: () => set({ error: null }),

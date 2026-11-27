@@ -3,7 +3,7 @@ use tauri::{ipc::Channel, State};
 use crate::{
     error::AppResult,
     error::AppError,
-    model::{Conversation, ConversationDetail, Project, ProviderKind, ProviderModel, ProviderSession, SubmittedTurn, TurnEvent},
+    model::{Conversation, ConversationDetail, Project, ProviderKind, ProviderModel, ProviderSession, Reconciliation, SubmittedTurn, TurnEvent},
     turns::Turns,
 };
 
@@ -108,4 +108,10 @@ pub async fn submit_turn(
 #[specta::specta]
 pub async fn cancel_turn(turns: State<'_, Turns>, attempt_id: String) -> AppResult<bool> {
     Ok(turns.cancel(&attempt_id).await)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn reconcile_turn(turns: State<'_, Turns>, attempt_id: String) -> AppResult<Reconciliation> {
+    turns.reconcile(&attempt_id).await
 }

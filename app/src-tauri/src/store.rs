@@ -312,6 +312,14 @@ impl Store {
         self.conversation(conversation_id).await
     }
 
+    pub async fn attempt(&self, attempt_id: &str) -> AppResult<TurnAttempt> {
+        sqlx::query_as("SELECT * FROM turn_attempts WHERE id = ?")
+            .bind(attempt_id)
+            .fetch_optional(&self.pool)
+            .await?
+            .ok_or_else(|| AppError::NotFound(format!("turn {attempt_id}")))
+    }
+
     pub async fn set_turn_state(&self, attempt_id: &str, state: TurnState) -> AppResult<()> {
         sqlx::query("UPDATE turn_attempts SET state = ?, updated_at = ? WHERE id = ?")
             .bind(state)

@@ -69,6 +69,18 @@ fn spawn_fake(script: Script, signed_in: bool) -> (RpcClient, Fake) {
                     { "id": "m-text", "displayName": "Text only", "isDefault": false, "hidden": false, "inputModalities": ["text"] },
                     { "id": "m-hidden", "displayName": "Hidden", "isDefault": false, "hidden": true },
                 ] } })],
+                "thread/read" => vec![json!({ "id": id, "result": { "thread": { "id": THREAD, "turns": [
+                    { "id": "t1", "status": "completed", "items": [
+                        { "type": "userMessage", "id": "u1", "clientId": "delivered", "content": [] },
+                        { "type": "agentMessage", "id": "a1", "text": "First part." },
+                        { "type": "agentMessage", "id": "a2", "text": "Second part." },
+                    ] },
+                    { "id": "t2", "status": "interrupted", "items": [
+                        { "type": "userMessage", "id": "u2", "clientId": "cut-short", "content": [] },
+                        { "type": "agentMessage", "id": "a3", "text": "Parti" },
+                    ] },
+                    { "id": "t3", "status": "inProgress", "items": [{ "type": "userMessage", "id": "u3", "clientId": "running", "content": [] }] },
+                ] } } })],
                 "thread/start" | "thread/resume" => vec![json!({ "id": id, "result": { "thread": { "id": THREAD } } })],
                 "turn/interrupt" => vec![
                     json!({ "id": id, "result": {} }),
@@ -208,6 +220,11 @@ async fn live_codex_text_turn_and_resume() {
         .await;
     assert_eq!(outcome, Ok(ProviderOutcome::Completed));
     assert!(reply.contains("QUARTZ-LYNX-12"), "reply was {reply:?}");
+    let Delivery::Received { reply: recorded, finished: true } = resumed.find_delivery(&thread, "live-2").await.unwrap() else {
+        panic!("the delivered turn was not found by its client ID");
+    };
+    assert!(recorded.contains("QUARTZ-LYNX-12"));
+    assert_eq!(resumed.find_delivery(&thread, "never-sent").await.unwrap(), Delivery::NotReceived);
     println!("LIVE_THREAD_ID {thread}");
 }
 
@@ -258,4 +275,15 @@ async fn live_codex_reads_a_screenshot() {
     println!("LIVE_THREAD_ID {thread}");
     assert_eq!(outcome, Ok(ProviderOutcome::Completed));
     assert!(reply.contains("ZEBRA-4417"), "reply was {reply:?}");
+}
+
+#[tokio::test]
+async fn delivery_is_found_by_client_message_id_in_thread_history() {
+    let (connection, _fake) = connected(Script::StreamAndComplete).await;
+    let find = |id: &'static str| connection.find_delivery(THREAD, id);
+
+    assert_eq!(find("delivered").await.unwrap(), Delivery::Received { reply: "First part.\n\nSecond part.".into(), finished: true });
+    assert_eq!(find("cut-short").await.unwrap(), Delivery::Received { reply: "Parti".into(), finished: false });
+    assert_eq!(find("running").await.unwrap(), Delivery::StillRunning);
+    assert_eq!(find("never-sent").await.unwrap(), Delivery::NotReceived);
 }

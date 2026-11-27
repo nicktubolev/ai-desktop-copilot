@@ -352,3 +352,16 @@ async fn search_terms_cannot_form_fts_query_syntax() {
     let hostile = ["NEAR(\"x".to_owned(), "a*\" OR body:".to_owned()];
     assert!(store.search_profile_documents(&profile.id, &hostile, 10).await.is_ok());
 }
+
+#[tokio::test]
+async fn reconciling_checks_only_unknown_turns_and_never_resends() {
+    let turns = Turns::new(memory_store().await, Providers::new(std::env::temp_dir()));
+    let conversation = turns.store().create_conversation(ProviderKind::Fixture, None).await.unwrap();
+    let (_, attempt) = reply_to(&turns, &conversation.id, "hello").await;
+    assert!(turns.reconcile(&attempt.id).await.is_err(), "a completed turn has nothing to reconcile");
+
+    turns.store().set_turn_state(&attempt.id, TurnState::UnknownDelivery).await.unwrap();
+    let outcome = turns.reconcile(&attempt.id).await.unwrap();
+    assert_eq!(outcome, crate::model::Reconciliation::Unsupported);
+    assert_eq!(turns.store().attempt(&attempt.id).await.unwrap().state, TurnState::UnknownDelivery);
+}

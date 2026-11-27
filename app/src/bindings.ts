@@ -11,6 +11,7 @@ export const commands = {
 	getConversation: (conversationId: string, options?: InvokeOptions) => __TAURI_INVOKE<ConversationDetail>("get_conversation", { conversationId }, options),
 	submitTurn: (conversationId: string, text: string, attachmentIds: string[], onEvent: Channel<TurnEvent>, options?: InvokeOptions) => __TAURI_INVOKE<SubmittedTurn>("submit_turn", { conversationId, text, attachmentIds, onEvent }, options),
 	cancelTurn: (attemptId: string, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("cancel_turn", { attemptId }, options),
+	reconcileTurn: (attemptId: string, options?: InvokeOptions) => __TAURI_INVOKE<Reconciliation>("reconcile_turn", { attemptId }, options),
 	listProviderSessions: (provider: ProviderKind, options?: InvokeOptions) => __TAURI_INVOKE<ProviderSession[]>("list_provider_sessions", { provider }, options),
 	listModels: (provider: ProviderKind, options?: InvokeOptions) => __TAURI_INVOKE<ProviderModel[]>("list_models", { provider }, options),
 	/**  Continues a session from the provider's own client; earlier history stays with the provider. */
@@ -162,6 +163,17 @@ export type ProviderSession = {
 	cwd: string,
 	updatedAt: number,
 };
+
+/**  Result of asking the provider what happened to a turn whose delivery was unknown. */
+export type Reconciliation = 
+/**  The provider had it; its reply is now stored. */
+"received" | 
+/**  The provider never got it; the turn is marked failed so it can be sent again. */
+"notReceived" | 
+/**  The provider is still answering; check again later. */
+"stillRunning" | 
+/**  This provider cannot look messages up. */
+"unsupported";
 
 export type RecordingEvent = {
 	finished: RecordingFinished,

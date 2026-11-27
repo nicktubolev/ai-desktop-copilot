@@ -6,8 +6,8 @@ use tokio_util::sync::CancellationToken;
 use crate::{
     context,
     error::{AppError, AppResult},
-    model::{AttachmentKind, Message, SubmittedTurn, TurnAttempt, TurnEvent, TurnState},
-    provider::{ProviderError, ProviderOutcome, Providers, TurnInput},
+    model::{AttachmentKind, Message, Reconciliation, SubmittedTurn, TurnAttempt, TurnEvent, TurnState},
+    provider::{Delivery, ProviderError, ProviderOutcome, Providers, TurnInput},
     store::{file_name, Store},
 };
 
@@ -164,6 +164,35 @@ impl Turns {
             return Err(AppError::InvalidInput("stop the running reply before deleting this conversation".into()));
         }
         self.store.delete_conversation(conversation_id).await
+    }
+
+    /// Resolves an unknown-delivery turn from the provider's own record, never by resending it.
+    pub async fn reconcile(&self, attempt_id: &str) -> AppResult<Reconciliation> {
+        let attempt = self.store.attempt(attempt_id).await?;
+        if attempt.state != TurnState::UnknownDelivery {
+            return Err(AppError::InvalidInput("only turns with unknown delivery can be checked".into()));
+        }
+        let Some(session) = self.store.provider_session(&attempt.conversation_id, attempt.provider).await? else {
+            return Ok(Reconciliation::Unsupported);
+        };
+        let delivery = self
+            .providers
+            .check_delivery(attempt.provider, &session, &attempt.user_message_id)
+            .await
+            .map_err(|e| AppError::Provider(e.to_string()))?;
+        let (state, reply, error, outcome) = match delivery {
+            None => return Ok(Reconciliation::Unsupported),
+            Some(Delivery::StillRunning) => return Ok(Reconciliation::StillRunning),
+            Some(Delivery::Received { reply, finished: true }) => (TurnState::Completed, reply, None, Reconciliation::Received),
+            Some(Delivery::Received { reply, finished: false }) => {
+                (TurnState::Failed, reply, Some("The provider received this message but did not finish answering."), Reconciliation::Received)
+            }
+            Some(Delivery::NotReceived) => {
+                (TurnState::Failed, String::new(), Some("The provider never received this message."), Reconciliation::NotReceived)
+            }
+        };
+        self.store.finish_turn(attempt_id, state, &reply, error).await?;
+        Ok(outcome)
     }
 
     /// Returns false when the turn already finished.

@@ -464,6 +464,7 @@ function ProjectPicker({ projectId }: { projectId: string | null }) {
 
 function MessageView({ message, attempt, attachments }: MessageViewProps) {
   const submit = useChat((s) => s.submit);
+  const reconcile = useChat((s) => s.reconcile);
   const notice = attempt && stateNotice[attempt.state];
 
   return (
@@ -479,6 +480,11 @@ function MessageView({ message, attempt, attachments }: MessageViewProps) {
         <div className="mt-1 flex justify-end gap-2 text-xs text-neutral-500">
           <span>{notice}</span>
           {attempt.error && <span title={attempt.error}>· {attempt.error}</span>}
+          {attempt.state === "unknownDelivery" && attempt.provider === "codex" && (
+            <button className="underline" onClick={() => void reconcile(attempt.id)}>
+              Check with {providerLabel[attempt.provider]}
+            </button>
+          )}
           {retryable.has(attempt.state) && attachments.length === 0 && (
             <button className="underline" onClick={() => void submit(message.content)}>
               Send again

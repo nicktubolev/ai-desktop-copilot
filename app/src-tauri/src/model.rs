@@ -180,3 +180,17 @@ pub struct SubmittedTurn {
     pub attempt: TurnAttempt,
     pub user_message: Message,
 }
+
+/// Result of asking the provider what happened to a turn whose delivery was unknown.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub enum Reconciliation {
+    /// The provider had it; its reply is now stored.
+    Received,
+    /// The provider never got it; the turn is marked failed so it can be sent again.
+    NotReceived,
+    /// The provider is still answering; check again later.
+    StillRunning,
+    /// This provider cannot look messages up.
+    Unsupported,
+}

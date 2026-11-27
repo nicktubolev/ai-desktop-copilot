@@ -23,6 +23,15 @@ pub enum ProviderError {
     DeliveryUnknown(String),
 }
 
+/// What the provider's own record says about a message whose delivery was unknown.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Delivery {
+    /// The provider received it; `reply` is its answer so far, `finished` false when the turn failed or was interrupted.
+    Received { reply: String, finished: bool },
+    NotReceived,
+    StillRunning,
+}
+
 pub struct TurnInput<'a> {
     pub model: Option<&'a str>,
     pub prompt: &'a str,
@@ -83,6 +92,19 @@ impl Providers {
             }
             (ProviderKind::Claude, Some(session_id)) => self.claude.run_turn(session_id, input, on_delta, cancel).await,
             (ProviderKind::Codex | ProviderKind::Claude, None) => Err(ProviderError::Failed("turn has no provider session".into())),
+        }
+    }
+
+    /// `None` when the provider cannot look up a message by its client ID.
+    pub async fn check_delivery(
+        &self,
+        provider: ProviderKind,
+        session: &str,
+        client_message_id: &str,
+    ) -> Result<Option<Delivery>, ProviderError> {
+        match provider {
+            ProviderKind::Codex => Ok(Some(self.codex.connection().await?.find_delivery(session, client_message_id).await?)),
+            ProviderKind::Fixture | ProviderKind::Claude => Ok(None),
         }
     }
 
