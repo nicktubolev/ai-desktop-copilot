@@ -4,6 +4,7 @@ import { useSettings } from "./settings-store";
 import { create } from "zustand";
 import {
   commands,
+  DOCUMENT_EXTENSIONS,
   PROVIDER_KINDS,
   type AppError,
   type Conversation,
@@ -46,6 +47,8 @@ type ChatState = {
   /** Sends to the open conversation unless a pinned `conversationId` is given. */
   submit: (text: string, attachmentIds?: string[], conversationId?: string) => Promise<boolean>;
   captureScreen: () => Promise<void>;
+  /** Picks files and attaches their locally extracted text as drafts of the open conversation. */
+  attachDocuments: () => Promise<void>;
   cancel: () => Promise<void>;
   dismissError: () => void;
 };
@@ -215,6 +218,29 @@ export const useChat = create<ChatState>()((set, get) => {
         } else {
           await refresh(conversationId);
         }
+      }),
+
+    attachDocuments: () =>
+      guarded(async () => {
+        const picked = await openDialog({
+          multiple: true,
+          title: "Attach documents",
+          filters: [{ name: "Documents", extensions: [...DOCUMENT_EXTENSIONS] }],
+        });
+        if (picked === null || picked.length === 0) return;
+        if (!get().detail) await get().createConversation();
+        const conversationId = get().detail?.conversation.id;
+        if (!conversationId) return;
+        const refusals: string[] = [];
+        for (const path of picked) {
+          try {
+            await commands.attachDocument(conversationId, path);
+          } catch (error) {
+            refusals.push(describe(error));
+          }
+        }
+        await refresh(conversationId);
+        if (refusals.length > 0) set({ error: refusals.join("\n") });
       }),
 
     cancel: () =>

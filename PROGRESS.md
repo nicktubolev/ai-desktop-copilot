@@ -209,6 +209,14 @@ Probe: Tauri 2 app bundle (`CopilotProbe.app`, 4 MB) linking a Swift static libr
 - Logs (`eprintln`) carry ids and error text only, never prompts, transcripts or captured content.
 - Checks run: `cargo test` 33 passed (deletion refused mid-turn, rows gone, a referenced file outside the app folder survives, orphan sweep keeps recent drafts, stale drafts discarded while sent attachments stay); typecheck and Vitest clean.
 
+## Phase 4 slice 2 — document attachments (2026-11-27)
+
+- 📎 attaches text, Markdown, JSON, YAML, CSV and source files (read as UTF-8) and PDF, DOCX and RTF (extracted locally by PDFKit/AppKit in the Swift library). Extraction runs once at attach time and only the text is stored (migration 6); the original file is never modified or copied, and local deletion never touches it.
+- Refused with a stated reason and nothing attached: secret-looking names (same rules as project context), files over 20 MB, non-UTF-8 or binary text, unsupported types, password-protected PDFs, and documents with no text (scanned PDFs; no OCR).
+- Documents totalling up to 24,000 characters are sent whole; larger ones send up to 8 excerpts each, ranked by the question, within that budget. They share the quoted `<project-context>` block with project excerpts, and "Sent context" lists each document with its line range. Codex's text-only model check applies to screenshots only.
+- Checks run: `cargo test` 39 passed, including native PDF (generated with `cupsfilter`) and DOCX (generated with `textutil`) extraction, each refusal reason, whole-versus-excerpt selection, and a turn whose prompt carries the document text while the stored message keeps only the typed question.
+- Not yet: FTS5 index and reusable profiles; PDF page images.
+
 ## Assessment of the requirements
 
 The spec is careful about authorization, data boundaries and delivery semantics, and those parts hold up. Changes proposed (applied to SPEC/PLAN where marked):
@@ -234,4 +242,4 @@ The spec is careful about authorization, data boundaries and delivery semantics,
 
 ## Next handoff
 
-Remaining Phase 0: 0.4 window behaviors and Both mode; 0.5 cancellation, cleanup, VAD gate and `whisper-rs` with Metal; Claude delivery dedupe. These fold into later Phase 1/2 work. Next: hand test pass across Phases 1–2 (needs a stable signing identity so permissions survive rebuilds), then FR-10 (document attachments, FTS5, profiles). FR-11 deletion and cleanup are done; permission recovery is part of the hand test pass. Record each result with date, environment, steps, outcome, evidence and decision. Use **Not yet performed**, **In progress**, **Verified**, **Failed**, or **Blocked**. Keep secrets and captured content out of this file.
+Remaining Phase 0: 0.4 window behaviors and Both mode; 0.5 cancellation, cleanup, VAD gate and `whisper-rs` with Metal; Claude delivery dedupe. These fold into later Phase 1/2 work. Next: hand test pass across Phases 1–2 (needs a stable signing identity so permissions survive rebuilds), then FR-10 profiles and FTS5 (document attachments are done). FR-11 deletion and cleanup are done; permission recovery is part of the hand test pass. Record each result with date, environment, steps, outcome, evidence and decision. Use **Not yet performed**, **In progress**, **Verified**, **Failed**, or **Blocked**. Keep secrets and captured content out of this file.

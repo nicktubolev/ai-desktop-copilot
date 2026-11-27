@@ -42,7 +42,7 @@ pub async fn capture_screen(app: AppHandle, turns: State<'_, Turns>, conversatio
 
     match (result.ok, result.width, result.height) {
         (true, Some(width), Some(height)) => {
-            turns.store().add_attachment(&conversation_id, AttachmentKind::Screenshot, &path_string, width, height).await
+            turns.store().add_attachment(&conversation_id, AttachmentKind::Screenshot, &path_string, (width, height), None).await
         }
         _ => {
             let _ = std::fs::remove_file(&path);

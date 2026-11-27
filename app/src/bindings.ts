@@ -25,6 +25,8 @@ export const commands = {
 	discardAttachment: (attachmentId: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("discard_attachment", { attachmentId }, options),
 	/**  Captures the display under the pointer as an unsent draft attachment of `conversation_id`. */
 	captureScreen: (conversationId: string, options?: InvokeOptions) => __TAURI_INVOKE<Attachment>("capture_screen", { conversationId }, options),
+	/**  Extracts `path` and keeps it as an unsent draft of `conversation_id`. */
+	attachDocument: (conversationId: string, path: string, options?: InvokeOptions) => __TAURI_INVOKE<Attachment>("attach_document", { conversationId, path }, options),
 	startRecording: (conversationId: string, source: RecordingSource, options?: InvokeOptions) => __TAURI_INVOKE<null>("start_recording", { conversationId, source }, options),
 	stopRecording: (options?: InvokeOptions) => __TAURI_INVOKE<null>("stop_recording", undefined, options),
 	cancelRecording: (options?: InvokeOptions) => __TAURI_INVOKE<boolean>("cancel_recording", undefined, options),
@@ -44,6 +46,8 @@ export const events = {
 };
 
 /* Constants */
+export const DOCUMENT_EXTENSIONS = ["txt","md","markdown","json","yaml","yml","toml","csv","log","xml","html","css","sql","sh","rs","ts","tsx","js","jsx","mjs","py","go","java","kt","swift","c","h","cpp","hpp","cs","rb","php","pdf","docx","rtf"] as const;
+
 export const PROVIDER_KINDS = ["codex","claude","fixture"] as const;
 
 export const RECORDING_SOURCES = ["system","microphone"] as const;
@@ -53,7 +57,10 @@ export const TRANSCRIPTION_LANGUAGES = ["auto","en","uk","pl"] as const;
 /* Types */
 export type AppError = { kind: "notFound"; message: string } | { kind: "invalidInput"; message: string } | { kind: "database"; message: string } | { kind: "provider"; message: string } | { kind: "screenPermissionDenied"; message: string } | { kind: "capture"; message: string } | { kind: "speech"; message: string };
 
-/**  A file owned by the app. `message_id` is `None` while it is still an unsent draft. */
+/**
+ *  A screenshot file owned by the app, or a document whose text was extracted at attach time.
+ *  `message_id` is `None` while it is still an unsent draft. Documents have no pixel size.
+ */
 export type Attachment = {
 	id: string,
 	conversationId: string,
@@ -65,7 +72,7 @@ export type Attachment = {
 	createdAt: number,
 };
 
-export type AttachmentKind = "screenshot";
+export type AttachmentKind = "screenshot" | "document";
 
 export type ContextReference = {
 	/**  Path relative to the project root. */

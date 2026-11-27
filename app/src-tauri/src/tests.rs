@@ -163,7 +163,7 @@ async fn draft_attachments_link_to_the_submitted_message_once() {
     let store = memory_store().await;
     let conversation = store.create_conversation(ProviderKind::Fixture, None).await.unwrap();
     let attachment = store
-        .add_attachment(&conversation.id, crate::model::AttachmentKind::Screenshot, "/tmp/shot.png", 10, 10)
+        .add_attachment(&conversation.id, crate::model::AttachmentKind::Screenshot, "/tmp/shot.png", (10, 10), None)
         .await
         .unwrap();
 
@@ -228,7 +228,7 @@ async fn deleting_a_conversation_removes_its_rows_and_only_app_owned_files() {
     let owned = touch(&dir.join("owned.png"));
     let foreign = touch(&outside.join("foreign.png"));
     for path in [&owned, &foreign] {
-        turns.store().add_attachment(&conversation.id, crate::model::AttachmentKind::Screenshot, path, 1, 1).await.unwrap();
+        turns.store().add_attachment(&conversation.id, crate::model::AttachmentKind::Screenshot, path, (1, 1), None).await.unwrap();
     }
     let (_, rx) = submit(&turns, &conversation.id, "hello").await;
     let refused = turns.delete_conversation(&conversation.id).await;
@@ -252,7 +252,7 @@ async fn sweep_deletes_unreferenced_files_and_keeps_referenced_ones() {
     let dir = temp_dir("attachments");
     let conversation = store.create_conversation(ProviderKind::Fixture, None).await.unwrap();
     let draft = touch(&dir.join("draft.png"));
-    store.add_attachment(&conversation.id, crate::model::AttachmentKind::Screenshot, &draft, 1, 1).await.unwrap();
+    store.add_attachment(&conversation.id, crate::model::AttachmentKind::Screenshot, &draft, (1, 1), None).await.unwrap();
     let orphan = touch(&dir.join("orphan.png"));
 
     crate::storage::sweep(&store, &dir).await.unwrap();
@@ -266,7 +266,7 @@ async fn sweep_deletes_unreferenced_files_and_keeps_referenced_ones() {
 async fn stale_drafts_are_discarded_but_sent_attachments_stay() {
     let store = memory_store().await;
     let conversation = store.create_conversation(ProviderKind::Fixture, None).await.unwrap();
-    let add = |path: &'static str| store.add_attachment(&conversation.id, crate::model::AttachmentKind::Screenshot, path, 1, 1);
+    let add = |path: &'static str| store.add_attachment(&conversation.id, crate::model::AttachmentKind::Screenshot, path, (1, 1), None);
     let sent = add("/tmp/sent.png").await.unwrap();
     add("/tmp/draft.png").await.unwrap();
     store.begin_turn(&conversation.id, "look", &[sent.id]).await.unwrap();
@@ -275,4 +275,24 @@ async fn stale_drafts_are_discarded_but_sent_attachments_stay() {
 
     assert_eq!(discarded, ["/tmp/draft.png"]);
     assert_eq!(store.attachment_paths().await.unwrap(), ["/tmp/sent.png"]);
+}
+
+#[tokio::test]
+async fn attached_document_text_is_sent_as_quoted_context_with_references() {
+    let turns = Turns::new(memory_store().await, Providers::new(std::env::temp_dir()));
+    let conversation = turns.store().create_conversation(ProviderKind::Fixture, None).await.unwrap();
+    let document = turns
+        .store()
+        .add_attachment(&conversation.id, crate::model::AttachmentKind::Document, "/docs/brief.md", (0, 0), Some("codeword OTTER-9\n"))
+        .await
+        .unwrap();
+    let (tx, rx) = mpsc::unbounded_channel();
+    turns.submit(&conversation.id, "what is the codeword?", &[document.id], move |event| { let _ = tx.send(event); }).await.unwrap();
+
+    let (streamed, event) = finished(rx).await;
+    let TurnEvent::Finished { attempt, .. } = event else { unreachable!() };
+    assert!(streamed.contains("OTTER-9"), "the provider prompt carries the document text");
+    assert_eq!(attempt.context_references.iter().map(|r| r.path.as_str()).collect::<Vec<_>>(), ["brief.md"]);
+    let detail = turns.store().conversation_detail(&conversation.id).await.unwrap();
+    assert_eq!(detail.messages[0].content, "what is the codeword?");
 }

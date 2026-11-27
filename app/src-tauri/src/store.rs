@@ -118,8 +118,8 @@ impl Store {
         conversation_id: &str,
         kind: AttachmentKind,
         path: &str,
-        width: i64,
-        height: i64,
+        (width, height): (i64, i64),
+        text: Option<&str>,
     ) -> AppResult<Attachment> {
         let attachment = Attachment {
             id: new_id(),
@@ -131,17 +131,32 @@ impl Store {
             height,
             created_at: now_ms(),
         };
-        sqlx::query("INSERT INTO attachments (id, conversation_id, kind, path, width, height, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)")
+        sqlx::query("INSERT INTO attachments (id, conversation_id, kind, path, width, height, text, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
             .bind(&attachment.id)
             .bind(&attachment.conversation_id)
             .bind(attachment.kind)
             .bind(&attachment.path)
             .bind(attachment.width)
             .bind(attachment.height)
+            .bind(text)
             .bind(attachment.created_at)
             .execute(&self.pool)
             .await?;
         Ok(attachment)
+    }
+
+    /// File names and extracted text of the documents sent with `message_id`.
+    pub async fn message_documents(&self, message_id: &str) -> AppResult<Vec<(String, String)>> {
+        let rows: Vec<(String, String)> =
+            sqlx::query_as("SELECT path, text FROM attachments WHERE message_id = ? AND text IS NOT NULL ORDER BY created_at, id")
+                .bind(message_id)
+                .fetch_all(&self.pool)
+                .await?;
+        let named = rows.into_iter().map(|(path, text)| {
+            let name = std::path::Path::new(&path).file_name().map_or(path.clone(), |n| n.to_string_lossy().into_owned());
+            (name, text)
+        });
+        Ok(named.collect())
     }
 
     /// Deletes the conversation and everything that cascades from it; returns the attachment files it owned.

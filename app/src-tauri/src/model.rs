@@ -71,9 +71,11 @@ pub struct Message {
 #[sqlx(type_name = "TEXT", rename_all = "snake_case")]
 pub enum AttachmentKind {
     Screenshot,
+    Document,
 }
 
-/// A file owned by the app. `message_id` is `None` while it is still an unsent draft.
+/// A screenshot file owned by the app, or a document whose text was extracted at attach time.
+/// `message_id` is `None` while it is still an unsent draft. Documents have no pixel size.
 #[derive(Debug, Clone, Serialize, specta::Type, sqlx::FromRow)]
 #[serde(rename_all = "camelCase")]
 pub struct Attachment {

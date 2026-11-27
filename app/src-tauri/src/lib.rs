@@ -1,6 +1,7 @@
 mod capture;
 mod commands;
 mod context;
+mod documents;
 mod error;
 mod model;
 mod provider;
@@ -36,6 +37,7 @@ fn specta_builder() -> Builder<tauri::Wry> {
             storage::delete_conversation,
             storage::discard_attachment,
             capture::capture_screen,
+            documents::attach_document,
             recording::start_recording,
             recording::stop_recording,
             recording::cancel_recording,
@@ -51,6 +53,7 @@ fn specta_builder() -> Builder<tauri::Wry> {
         .dangerously_cast_bigints_to_number()
         .disable_serde_phases()
         .constant("PROVIDER_KINDS", model::ProviderKind::ALL)
+        .constant("DOCUMENT_EXTENSIONS", [documents::TEXT_EXTENSIONS, documents::RICH_EXTENSIONS].concat())
         .constant("RECORDING_SOURCES", recording::RecordingSource::ALL)
         .constant("TRANSCRIPTION_LANGUAGES", speech::TranscriptionLanguage::ALL)
 }

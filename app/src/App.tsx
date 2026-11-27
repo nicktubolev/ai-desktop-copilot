@@ -460,7 +460,7 @@ function MessageView({ message, attempt, attachments }: MessageViewProps) {
 
   return (
     <div>
-      {attachments.length > 0 && <Thumbnails attachments={attachments} align="end" />}
+      {attachments.length > 0 && <AttachmentList attachments={attachments} align="end" />}
       <Bubble role={message.role} content={message.content} />
       {attempt && attempt.contextReferences.length > 0 && (
         <div className="mt-1 text-right text-xs text-neutral-500" title="Project excerpts sent with this message">
@@ -482,21 +482,30 @@ function MessageView({ message, attempt, attachments }: MessageViewProps) {
   );
 }
 
-type ThumbnailsProps = { attachments: Attachment[]; align: "start" | "end"; onRemove?: (attachmentId: string) => void };
+type AttachmentListProps = { attachments: Attachment[]; align: "start" | "end"; onRemove?: (attachmentId: string) => void };
 
-function Thumbnails({ attachments, align, onRemove }: ThumbnailsProps) {
+function AttachmentList({ attachments, align, onRemove }: AttachmentListProps) {
   return (
-    <div className={`mb-1 flex gap-2 ${align === "end" ? "justify-end" : "justify-start"}`}>
+    <div className={`mb-1 flex flex-wrap items-start gap-2 ${align === "end" ? "justify-end" : "justify-start"}`}>
       {attachments.map((attachment) => (
         <div key={attachment.id} className="relative">
-          <img
-            src={convertFileSrc(attachment.path)}
-            alt={`Screenshot ${attachment.width}×${attachment.height}`}
-            className="h-24 rounded-md border border-neutral-300 object-cover dark:border-neutral-700"
-          />
+          {attachment.kind === "screenshot" ? (
+            <img
+              src={convertFileSrc(attachment.path)}
+              alt={`Screenshot ${attachment.width}×${attachment.height}`}
+              className="h-24 rounded-md border border-neutral-300 object-cover dark:border-neutral-700"
+            />
+          ) : (
+            <span
+              title={attachment.path}
+              className="block max-w-48 truncate rounded-md border border-neutral-300 px-2 py-1 pr-6 text-xs dark:border-neutral-700"
+            >
+              📄 {fileName(attachment.path)}
+            </span>
+          )}
           {onRemove && (
             <button
-              aria-label="Discard screenshot"
+              aria-label={`Remove ${attachment.kind}`}
               className="absolute top-1 right-1 rounded-full bg-black/60 px-1.5 text-xs text-white"
               onClick={() => onRemove(attachment.id)}
             >
@@ -507,6 +516,10 @@ function Thumbnails({ attachments, align, onRemove }: ThumbnailsProps) {
       ))}
     </div>
   );
+}
+
+function fileName(path: string): string {
+  return path.split("/").at(-1) ?? path;
 }
 
 function Bubble({ role, content }: Pick<Message, "role" | "content">) {
@@ -534,13 +547,15 @@ function Composer() {
   const drafts = (allAttachments ?? []).filter((attachment) => attachment.messageId === null);
   const captureScreen = useChat((s) => s.captureScreen);
   const discardAttachment = useChat((s) => s.discardAttachment);
+  const attachDocuments = useChat((s) => s.attachDocuments);
   const streaming = useChat((s) => s.streaming);
   const submit = useChat((s) => s.submit);
   const cancel = useChat((s) => s.cancel);
 
   async function send() {
     if (streaming) return;
-    const prompt = text.trim() || (drafts.length > 0 ? SCREENSHOT_PROMPT : "");
+    const hasScreenshot = drafts.some((draft) => draft.kind === "screenshot");
+    const prompt = text.trim() || (hasScreenshot ? SCREENSHOT_PROMPT : "");
     if (!prompt) return;
     const accepted = await submit(prompt, drafts.map((draft) => draft.id));
     if (accepted) setText("");
@@ -555,7 +570,7 @@ function Composer() {
 
   return (
     <div className="border-t border-neutral-200 p-3 dark:border-neutral-800">
-      {drafts.length > 0 && <Thumbnails attachments={drafts} align="start" onRemove={(id) => void discardAttachment(id)} />}
+      {drafts.length > 0 && <AttachmentList attachments={drafts} align="start" onRemove={(id) => void discardAttachment(id)} />}
       <div className="flex gap-2">
       <button
         className="rounded-md border px-2 text-sm"
@@ -563,6 +578,9 @@ function Composer() {
         onClick={() => void captureScreen()}
       >
         📷
+      </button>
+      <button className="rounded-md border px-2 text-sm" title="Attach documents (text, code, PDF, DOCX)" onClick={() => void attachDocuments()}>
+        📎
       </button>
       <button
         className={`rounded-md border px-2 text-sm ${recordingPhase === "recording" ? "border-red-600 text-red-600" : ""}`}
@@ -587,7 +605,7 @@ function Composer() {
       ) : (
         <button
           className="rounded-md bg-blue-600 px-3 text-sm text-white disabled:opacity-40"
-          disabled={!hasConversation || (!text.trim() && drafts.length === 0)}
+          disabled={!hasConversation || (!text.trim() && !drafts.some((draft) => draft.kind === "screenshot"))}
           onClick={() => void send()}
         >
           Send
