@@ -1,12 +1,13 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Capability for the main window: event listening and the folder picker only",
+  "description": "Capability for the main window: events, dragging the frameless title area, and the folder picker",
   "windows": [
     "main"
   ],
   "permissions": [
     "core:event:default",
+    "core:window:allow-start-dragging",
     "dialog:allow-open"
   ]
 }

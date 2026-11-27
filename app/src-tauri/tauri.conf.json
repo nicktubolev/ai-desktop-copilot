@@ -18,7 +18,16 @@
         "height": 640,
         "minWidth": 340,
         "minHeight": 280,
-        "transparent": true
+        "transparent": true,
+        "titleBarStyle": "Overlay",
+        "hiddenTitle": true,
+        "windowEffects": {
+          "effects": [
+            "hudWindow"
+          ],
+          "state": "active",
+          "radius": 12
+        }
       }
     ],
     "security": {

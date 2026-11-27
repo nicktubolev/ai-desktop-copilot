@@ -282,6 +282,12 @@ Probe: Tauri 2 app bundle (`CopilotProbe.app`, 4 MB) linking a Swift static libr
 - The sidebar collapses (☰, remembered per machine) and the minimum window size is now 340×280, so the window can be a slim chat strip. ⚙ stays reachable while the sidebar is hidden.
 - Checks run: typecheck and Vitest clean; the signed bundle builds; `CGWindowList` reports the window at layer 3 (floating). Not yet verified by hand: following across Spaces and over a full-screen app. Hand test: floats over other apps (Verified); did not follow to other Spaces. The window server listed one regular desktop and three full-screen app spaces. Pinning now also switches the app to an accessory (UI element) app and back, as Electron's `setVisibleOnAllWorkspaces` does, because macOS admits a regular app's window into full-screen spaces only after that. The Dock icon is kept unless Menu bar only is on. Awaiting a re-test.
 
+## Phase 4 slice 13 — overlay styling (2026-11-27)
+
+- Restyled toward the user's reference: a frameless window (`titleBarStyle: Overlay`, hidden title) on a blurred `hudWindow` material with a tinted background, a compact top bar (sidebar toggle, conversation switcher with New, provider · model, a recording-source pill that cycles Mic + system / System / Mic, settings), large unboxed answers with small user pills, and a rounded input bar with a round mic button (pulsing red while recording), screenshot, attach, and a round send/stop button. Enter sends and Shift+Enter adds a line. Typing with no conversation open creates one.
+- Empty toolbar areas drag the window, which adds the `core:window:allow-start-dragging` permission.
+- Checks run: typecheck, Vitest, and the signed bundle are clean. Not yet verified by hand: the look, dragging, and the traffic lights not overlapping controls.
+
 ## Assessment of the requirements
 
 The spec is careful about authorization, data boundaries and delivery semantics, and those parts hold up. Changes proposed (applied to SPEC/PLAN where marked):

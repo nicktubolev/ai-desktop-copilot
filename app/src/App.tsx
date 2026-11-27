@@ -56,7 +56,7 @@ export default function App() {
     <div className="flex h-full">
       {sidebarOpen && <Sidebar />}
       <main className="flex min-w-0 flex-1 flex-col">
-        <SidebarToggle />
+        <Toolbar />
         <ShareHidingBadge />
         <RecordingBar />
         <ErrorBanner />
@@ -124,7 +124,7 @@ function Sidebar() {
   const loadSessions = useChat((s) => s.loadSessions);
 
   return (
-    <aside className="flex w-56 shrink-0 flex-col border-r border-neutral-200 dark:border-neutral-800">
+    <aside data-tauri-drag-region className="flex w-56 shrink-0 flex-col border-r border-neutral-300/50 pt-9 dark:border-white/10">
       <NewConversationProfile />
       <select
         aria-label="Provider for new conversations"
@@ -248,26 +248,70 @@ function SessionPicker() {
   );
 }
 
-function SidebarToggle() {
+const pill = "rounded-full border border-neutral-300/70 px-3 py-1 text-xs hover:bg-black/5 dark:border-white/15 dark:hover:bg-white/10";
+const NEW_CONVERSATION = "__new__";
+
+/** Compact top bar; empty areas drag the window, since it has no title bar. */
+function Toolbar() {
   const sidebarOpen = useView((s) => s.sidebarOpen);
   const toggleSidebar = useView((s) => s.toggleSidebar);
+  const view = useView((s) => s.view);
   const show = useView((s) => s.show);
+  const conversations = useChat((s) => s.conversations);
+  const detail = useChat((s) => s.detail);
+  const open = useChat((s) => s.open);
+  const createConversation = useChat((s) => s.createConversation);
+  const settings = useSettings((s) => s.settings);
+  const update = useSettings((s) => s.update);
+  const nextSource = (current: RecordingSource) => RECORDING_SOURCES[(RECORDING_SOURCES.indexOf(current) + 1) % RECORDING_SOURCES.length];
+
   return (
-    <div className="flex items-center gap-1 px-2 pt-1 text-neutral-500">
-      <button
-        className="rounded px-1.5 hover:bg-neutral-100 dark:hover:bg-neutral-800"
-        title={sidebarOpen ? "Hide sidebar" : "Show sidebar"}
-        aria-label={sidebarOpen ? "Hide sidebar" : "Show sidebar"}
-        onClick={toggleSidebar}
-      >
+    <header data-tauri-drag-region className={`flex items-center gap-2 py-2 pr-3 ${sidebarOpen ? "pl-3" : "pl-20"}`}>
+      <button className={pill} title={sidebarOpen ? "Hide sidebar" : "Show sidebar"} aria-label="Toggle sidebar" onClick={toggleSidebar}>
         ☰
       </button>
-      {!sidebarOpen && (
-        <button className="rounded px-1.5 hover:bg-neutral-100 dark:hover:bg-neutral-800" title="Settings" aria-label="Settings" onClick={() => show("settings")}>
-          ⚙
+      <select
+        aria-label="Conversation"
+        className={`${pill} max-w-56 min-w-0 truncate bg-transparent`}
+        value={detail?.conversation.id ?? ""}
+        onChange={(event) => {
+          show("chat");
+          if (event.target.value === NEW_CONVERSATION) void createConversation();
+          else void open(event.target.value);
+        }}
+      >
+        {!detail && <option value="">No conversation</option>}
+        {conversations.map((conversation) => (
+          <option key={conversation.id} value={conversation.id}>
+            {conversation.title}
+          </option>
+        ))}
+        <option value={NEW_CONVERSATION}>＋ New conversation</option>
+      </select>
+      {detail && (
+        <span className="hidden truncate text-xs text-neutral-500 sm:inline">
+          {providerLabel[detail.conversation.provider]} · {detail.conversation.model ?? "default"}
+        </span>
+      )}
+      <div data-tauri-drag-region className="flex-1 self-stretch" />
+      {settings && (
+        <button
+          className={pill}
+          title="What the microphone button records; click to change"
+          onClick={() => void update({ recordingSource: nextSource(settings.recordingSource) })}
+        >
+          🎧 {sourceLabel[settings.recordingSource]}
         </button>
       )}
-    </div>
+      <button
+        className={`${pill} ${view === "settings" ? "bg-black/10 dark:bg-white/15" : ""}`}
+        title="Settings"
+        aria-label="Settings"
+        onClick={() => show(view === "settings" ? "chat" : "settings")}
+      >
+        ⚙
+      </button>
+    </header>
   );
 }
 
@@ -544,7 +588,11 @@ function Conversation() {
   }, [detail, streaming?.text]);
 
   if (!detail) {
-    return <div className="flex flex-1 items-center justify-center text-sm text-neutral-500">Start a new conversation.</div>;
+    return (
+      <div className="flex flex-1 items-center justify-center px-8 text-center text-sm text-neutral-500">
+        Ask anything below, press 🎙 (⌘⇧Space) to transcribe what you hear, or 📷 (⌘⇧S) to ask about the screen.
+      </div>
+    );
   }
 
   const attemptByUserMessage = new Map(detail.attempts.map((attempt) => [attempt.userMessageId, attempt]));
@@ -555,11 +603,8 @@ function Conversation() {
   const streamingHere = streaming?.conversationId === detail.conversation.id ? streaming : null;
 
   return (
-    <div className="flex-1 space-y-3 overflow-y-auto p-4">
-      <div className="flex items-center gap-2 text-xs text-neutral-500">
-        <span>
-          {providerLabel[detail.conversation.provider]} · {detail.conversation.model ?? "default model"}
-        </span>
+    <div className="flex-1 space-y-4 overflow-y-auto px-5 pb-4">
+      <div className="flex flex-wrap items-center gap-2 text-xs text-neutral-500">
         <ProjectPicker projectId={detail.conversation.projectId} />
         <ConversationProfilePicker profileId={detail.conversation.profileId} />
         {detail.conversation.provider === "codex" && (
@@ -691,26 +736,29 @@ function fileName(path: string): string {
 }
 
 function Bubble({ role, content }: Pick<Message, "role" | "content">) {
-  const isUser = role === "user";
-  return (
-    <div className={`flex ${isUser ? "justify-end" : "justify-start"}`}>
-      <div
-        className={`prose prose-sm max-w-[85%] rounded-lg px-3 py-2 text-sm dark:prose-invert prose-code:before:content-none prose-code:after:content-none ${
-          isUser ? "bg-blue-600 text-white" : "bg-neutral-100 dark:bg-neutral-800"
-        }`}
-      >
-        {isUser ? <p className="whitespace-pre-wrap">{content}</p> : <Markdown remarkPlugins={[remarkGfm]}>{content}</Markdown>}
+  if (role === "user") {
+    return (
+      <div className="flex justify-end">
+        <p className="max-w-[80%] rounded-2xl bg-blue-600/90 px-3 py-1.5 text-sm whitespace-pre-wrap text-white">{content}</p>
       </div>
+    );
+  }
+  return (
+    <div className="prose prose-neutral max-w-none text-[15px] leading-relaxed dark:prose-invert prose-code:before:content-none prose-code:after:content-none prose-pre:bg-black/80">
+      <Markdown remarkPlugins={[remarkGfm]}>{content}</Markdown>
     </div>
   );
 }
+
+const roundButton = "grid size-10 shrink-0 place-items-center rounded-full hover:bg-black/5 dark:hover:bg-white/10";
 
 function Composer() {
   const text = useChat((s) => s.draft);
   const setText = useChat((s) => s.setDraft);
   const recordingPhase = useRecording((s) => s.status?.phase ?? "idle");
+  const recording = recordingPhase === "recording";
+  const createConversation = useChat((s) => s.createConversation);
   const toggleRecording = useRecording((s) => s.toggle);
-  const hasConversation = useChat((s) => s.detail !== null);
   const allAttachments = useChat((s) => s.detail?.attachments);
   const drafts = (allAttachments ?? []).filter((attachment) => attachment.messageId === null);
   const captureScreen = useChat((s) => s.captureScreen);
@@ -725,60 +773,61 @@ function Composer() {
     const hasScreenshot = drafts.some((draft) => draft.kind === "screenshot");
     const prompt = text.trim() || (hasScreenshot ? SCREENSHOT_PROMPT : "");
     if (!prompt) return;
+    if (!useChat.getState().detail) await createConversation();
     const accepted = await submit(prompt, drafts.map((draft) => draft.id));
     if (accepted) setText("");
   }
 
   function onKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
-    if (event.key === "Enter" && event.metaKey) {
+    // Enter sends; Shift+Enter adds a line.
+    if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
       event.preventDefault();
       void send();
     }
   }
 
   return (
-    <div className="border-t border-neutral-200 p-3 dark:border-neutral-800">
+    <div className="px-3 pb-3">
       {drafts.length > 0 && <AttachmentList attachments={drafts} align="start" onRemove={(id) => void discardAttachment(id)} />}
-      <div className="flex items-end gap-2">
-      <button
-        className="size-9 shrink-0 rounded-md border text-sm"
-        title="Capture the screen under the pointer (⌘⇧S)"
-        onClick={() => void captureScreen()}
-      >
-        📷
-      </button>
-      <button className="size-9 shrink-0 rounded-md border text-sm" title="Attach documents (text, code, PDF, DOCX)" onClick={() => void attachDocuments()}>
-        📎
-      </button>
-      <button
-        className={`size-9 shrink-0 rounded-md border text-sm ${recordingPhase === "recording" ? "border-red-600 text-red-600" : ""}`}
-        title="Start or stop recording (⌘⇧Space)"
-        disabled={recordingPhase === "transcribing"}
-        onClick={() => void toggleRecording()}
-      >
-        🎙
-      </button>
-      <textarea
-        className="min-h-16 flex-1 resize-none rounded-md border border-neutral-300 bg-transparent p-2 text-sm dark:border-neutral-700"
-        placeholder={hasConversation ? "Ask something… (⌘Enter to send)" : "Create a conversation first"}
-        disabled={!hasConversation}
-        value={text}
-        onChange={(event) => setText(event.target.value)}
-        onKeyDown={onKeyDown}
-      />
-      {streaming ? (
-        <button className="h-9 rounded-md border px-3 text-sm" onClick={() => void cancel()}>
-          Cancel
-        </button>
-      ) : (
+      <div className="flex items-end gap-2 rounded-3xl border border-neutral-300/70 bg-white/60 p-2 shadow-lg dark:border-white/10 dark:bg-white/5">
         <button
-          className="h-9 rounded-md bg-blue-600 px-3 text-sm text-white disabled:opacity-40"
-          disabled={!hasConversation || (!text.trim() && !drafts.some((draft) => draft.kind === "screenshot"))}
-          onClick={() => void send()}
+          className={`grid size-10 shrink-0 place-items-center rounded-full text-white ${recording ? "animate-pulse bg-red-600" : "bg-blue-600 hover:bg-blue-500"}`}
+          title="Start or stop recording (⌘⇧Space)"
+          aria-label={recording ? "Stop recording" : "Start recording"}
+          disabled={recordingPhase === "transcribing"}
+          onClick={() => void toggleRecording()}
         >
-          Send
+          {recording ? "■" : "🎙"}
         </button>
-      )}
+        <button className={roundButton} title="Capture the screen under the pointer (⌘⇧S)" aria-label="Capture screen" onClick={() => void captureScreen()}>
+          📷
+        </button>
+        <button className={roundButton} title="Attach documents (text, code, PDF, DOCX)" aria-label="Attach documents" onClick={() => void attachDocuments()}>
+          📎
+        </button>
+        <textarea
+          rows={1}
+          className="max-h-40 min-h-10 flex-1 resize-none bg-transparent px-1 py-2 text-[15px] outline-none placeholder:text-neutral-500"
+          placeholder="Type your question and press Enter…"
+          value={text}
+          onChange={(event) => setText(event.target.value)}
+          onKeyDown={onKeyDown}
+        />
+        {streaming ? (
+          <button className={roundButton} title="Stop the answer (⌘⇧X)" aria-label="Stop the answer" onClick={() => void cancel()}>
+            ■
+          </button>
+        ) : (
+          <button
+            className="grid size-10 shrink-0 place-items-center rounded-full bg-blue-600 text-white hover:bg-blue-500 disabled:opacity-30"
+            aria-label="Send"
+            title="Send (Enter)"
+            disabled={!text.trim() && !drafts.some((draft) => draft.kind === "screenshot")}
+            onClick={() => void send()}
+          >
+            ➤
+          </button>
+        )}
       </div>
     </div>
   );

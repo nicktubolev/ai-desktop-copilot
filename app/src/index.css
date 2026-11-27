@@ -7,15 +7,15 @@ body,
   height: 100%;
 }
 
-/* The window itself is transparent; --window-opacity (set from settings) fades only the background. */
+/* The window is transparent over a blurred material; --window-opacity (set from settings) fades only the tint. */
 body {
   @apply text-neutral-900 antialiased dark:text-neutral-100;
-  background: rgb(255 255 255 / var(--window-opacity, 1));
+  background: rgb(250 250 252 / calc(var(--window-opacity, 1) * 0.85));
 }
 
 @media (prefers-color-scheme: dark) {
   body {
-    background: rgb(23 23 23 / var(--window-opacity, 1));
+    background: rgb(16 17 22 / calc(var(--window-opacity, 1) * 0.85));
   }
 }
 
