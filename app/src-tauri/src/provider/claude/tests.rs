@@ -148,3 +148,13 @@ fn delivery_is_read_from_the_transcript_by_the_client_uuid() {
     assert_eq!(delivery_in_transcript(&transcript, "cut"), Delivery::Received { reply: "Parti".into(), finished: false });
     assert_eq!(delivery_in_transcript(&transcript, "lost"), Delivery::NotReceived);
 }
+
+#[test]
+fn a_session_counts_as_started_only_once_its_transcript_exists() {
+    let projects = std::env::temp_dir().join(format!("claude-projects-{}", uuid::Uuid::now_v7()));
+    std::fs::create_dir_all(projects.join("-some-workspace")).unwrap();
+    assert!(transcript(&projects, "s1").is_none());
+    std::fs::write(projects.join("-some-workspace/s1.jsonl"), "{}\n").unwrap();
+    assert!(transcript(&projects, "s1").is_some());
+    std::fs::remove_dir_all(projects).ok();
+}

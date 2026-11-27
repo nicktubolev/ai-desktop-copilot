@@ -118,6 +118,14 @@ impl Providers {
         }
     }
 
+    /// Whether `session` exists on the provider's side yet; only Claude sessions can be bound before they exist.
+    pub fn session_started(&self, provider: ProviderKind, session: &str) -> bool {
+        match provider {
+            ProviderKind::Claude => claude::session_started(session),
+            ProviderKind::Codex | ProviderKind::Fixture => true,
+        }
+    }
+
     /// `None` when the provider cannot look up a message by its client ID.
     pub async fn check_delivery(
         &self,

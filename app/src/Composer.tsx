@@ -18,7 +18,7 @@ export function Composer() {
   const captureScreen = useChat((s) => s.captureScreen);
   const discardAttachment = useChat((s) => s.discardAttachment);
   const attachDocuments = useChat((s) => s.attachDocuments);
-  const streaming = useChat((s) => s.streaming);
+  const streaming = useChat((s) => (s.detail ? s.streaming[s.detail.conversation.id] : undefined));
   const submit = useChat((s) => s.submit);
   const cancel = useChat((s) => s.cancel);
   const input = useRef<HTMLTextAreaElement>(null);
@@ -32,13 +32,21 @@ export function Composer() {
     box.style.height = `${box.scrollHeight}px`;
   }, [text]);
 
+  // Set synchronously, so a second Enter during the send cannot start another one.
+  const sending = useRef(false);
+
   async function send() {
-    if (streaming) return;
+    if (streaming || sending.current) return;
     const prompt = text.trim() || (hasScreenshot ? SCREENSHOT_PROMPT : "");
     if (!prompt) return;
-    if (!useChat.getState().detail) await createConversation();
-    const accepted = await submit(prompt, drafts.map((draft) => draft.id));
-    if (accepted) setText("");
+    sending.current = true;
+    try {
+      if (!useChat.getState().detail) await createConversation();
+      const accepted = await submit(prompt, drafts.map((draft) => draft.id));
+      if (accepted) setText("");
+    } finally {
+      sending.current = false;
+    }
   }
 
   function onKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {

@@ -21,12 +21,12 @@ const retryable: ReadonlySet<TurnState> = new Set<TurnState>(["failed", "unknown
 export function Conversation() {
   const detail = useChat((s) => s.detail);
   const refreshFromProvider = useChat((s) => s.refreshFromProvider);
-  const streaming = useChat((s) => s.streaming);
+  const streamingHere = useChat((s) => (s.detail ? s.streaming[s.detail.conversation.id] : undefined));
   const bottom = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     bottom.current?.scrollIntoView({ block: "end" });
-  }, [detail, streaming?.text]);
+  }, [detail, streamingHere?.text]);
 
   if (!detail || detail.messages.length === 0) return <EmptyState />;
 
@@ -35,7 +35,6 @@ export function Conversation() {
     detail.attachments.filter((attachment) => attachment.messageId !== null),
     (attachment) => attachment.messageId,
   );
-  const streamingHere = streaming?.conversationId === detail.conversation.id ? streaming : null;
 
   return (
     <div className="flex-1 overflow-y-auto">

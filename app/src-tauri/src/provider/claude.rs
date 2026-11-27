@@ -156,14 +156,22 @@ impl ClaudeProvider {
 /// sent with `client_message_id` as its `uuid` arrived. `None` when no transcript is found; the format is
 /// undocumented, so this is best effort.
 pub fn find_delivery(session_id: &str, client_message_id: &str) -> Option<Delivery> {
-    let projects = PathBuf::from(std::env::var_os("HOME")?).join(".claude/projects");
-    let transcript = std::fs::read_dir(projects)
-        .ok()?
-        .flatten()
-        .map(|dir| dir.path().join(format!("{session_id}.jsonl")))
-        .find(|path| path.is_file())?;
-    let text = std::fs::read_to_string(transcript).ok()?;
+    let text = std::fs::read_to_string(transcript(&projects_dir()?, session_id)?).ok()?;
     Some(delivery_in_transcript(&text, client_message_id))
+}
+
+/// Whether Claude Code has created `session_id`. A session ID is chosen before the first turn, and a first turn that
+/// fails before Claude starts leaves no transcript, so the next turn must create the session instead of resuming it.
+pub fn session_started(session_id: &str) -> bool {
+    projects_dir().is_some_and(|projects| transcript(&projects, session_id).is_some())
+}
+
+fn projects_dir() -> Option<PathBuf> {
+    Some(PathBuf::from(std::env::var_os("HOME")?).join(".claude/projects"))
+}
+
+fn transcript(projects: &Path, session_id: &str) -> Option<PathBuf> {
+    std::fs::read_dir(projects).ok()?.flatten().map(|dir| dir.path().join(format!("{session_id}.jsonl"))).find(|path| path.is_file())
 }
 
 fn delivery_in_transcript(transcript: &str, client_message_id: &str) -> Delivery {

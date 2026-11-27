@@ -80,6 +80,8 @@ struct Active {
     conversation_id: String,
     source: RecordingSource,
     phase: RecordingPhase,
+    /// False until the native recorder has started; starting can block on the microphone permission prompt.
+    started: bool,
 }
 
 #[derive(Default)]
@@ -145,16 +147,31 @@ pub async fn start_recording(
         }
         let mut next = recorder.next_id.lock().expect("recorder poisoned");
         *next += 1;
-        *active = Some(Active { id: *next, conversation_id, source, phase: RecordingPhase::Recording });
+        *active = Some(Active { id: *next, conversation_id, source, phase: RecordingPhase::Recording, started: false });
         *next
     };
     let path = raw.to_string_lossy().into_owned();
     let started = tauri::async_runtime::spawn_blocking(move || call(unsafe { audio_start(source.swift_code(), &SRString::from(path.as_str())) }))
         .await
         .map_err(|e| AppError::Speech(e.to_string()))?;
-    if !started.ok {
-        recorder.active.lock().expect("recorder poisoned").take();
-        return Err(start_error(started.error.as_deref()));
+    {
+        let mut active = recorder.active.lock().expect("recorder poisoned");
+        let ours = active.as_mut().filter(|a| a.id == id);
+        match (started.ok, ours) {
+            (true, Some(current)) => current.started = true,
+            // Canceled while starting: the cancel was already reported, so only the audio is dropped.
+            (true, None) => {
+                drop(active);
+                unsafe { audio_discard() };
+                return Ok(());
+            }
+            (false, ours) => {
+                if ours.is_some() {
+                    active.take();
+                }
+                return Err(start_error(started.error.as_deref()));
+            }
+        }
     }
 
     let cap = Duration::from_secs(u64::from(settings.recording_cap_seconds));
@@ -188,7 +205,10 @@ pub fn cancel_recording(app: AppHandle, recorder: State<'_, Recorder>) -> bool {
         }
     };
     let Some(canceled) = canceled else { return false };
-    unsafe { audio_discard() };
+    // A recorder that has not started yet is discarded by `start_recording` when its start returns.
+    if canceled.started {
+        unsafe { audio_discard() };
+    }
     let _ = RecordingEvent { finished: RecordingFinished::Canceled { conversation_id: canceled.conversation_id } }.emit(&app);
     true
 }
@@ -215,7 +235,7 @@ async fn finish(app: AppHandle, settings: Settings) {
     let (conversation_id, source) = {
         let recorder = app.state::<Recorder>();
         let mut active = recorder.active.lock().expect("recorder poisoned");
-        let Some(current) = active.as_mut().filter(|a| a.phase == RecordingPhase::Recording) else { return };
+        let Some(current) = active.as_mut().filter(|a| a.phase == RecordingPhase::Recording && a.started) else { return };
         current.phase = RecordingPhase::Transcribing;
         (current.conversation_id.clone(), current.source)
     };

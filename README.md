@@ -2,7 +2,7 @@
 
 A personal macOS copilot that floats over your work. Ask questions by typing, by capturing the screen, or by recording what you hear. Audio is transcribed on your Mac and only the transcript is sent. Answers come from Codex or Claude Code, signed in with your own accounts.
 
-Version 0.1.0 · macOS 26 · Apple silicon · personal use, not distributed.
+Version 0.1.1 · macOS 26 · Apple silicon · personal use, not distributed.
 
 ## What it does
 
@@ -39,6 +39,7 @@ cd app
 pnpm typecheck && pnpm test           # frontend
 cd src-tauri && cargo test            # backend; also regenerates src/bindings.ts
 cargo test -- --ignored               # live tests against your real accounts
+pnpm e2e                              # UI end-to-end tests (Playwright + Chrome) against the mocked backend
 pnpm design                           # UI in a browser with mocked IPC (?view=settings, ?state=recording …)
 ```
 

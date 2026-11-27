@@ -82,14 +82,17 @@ function useShortcuts() {
         case "toggleRecording":
           void useRecording.getState().toggle();
           break;
-        case "cancelTurn":
+        case "cancelTurn": {
+          // While a recording is being transcribed, the shortcut must not stop an unrelated reply.
+          const recordingBusy = (useRecording.getState().status?.phase ?? "idle") !== "idle";
           void useRecording
             .getState()
             .cancel()
             .then((canceledRecording) => {
-              if (!canceledRecording) void chat.cancel();
+              if (!canceledRecording && !recordingBusy) void chat.cancel();
             });
           break;
+        }
       }
     });
     return () => {

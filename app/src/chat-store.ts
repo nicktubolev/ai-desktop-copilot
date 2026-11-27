@@ -22,7 +22,8 @@ import { reduceStreaming, type Streaming } from "./streaming";
 type ChatState = {
   conversations: Conversation[];
   detail: ConversationDetail | null;
-  streaming: Streaming | null;
+  /** In-flight replies by conversation; each conversation runs at most one turn at a time. */
+  streaming: Partial<Record<string, Streaming>>;
   error: string | null;
   /** Composer text, shared so a transcript can be placed there for review. */
   draft: string;
@@ -92,6 +93,11 @@ export const useChat = create<ChatState>()((set, get) => {
     set({ conversations, ...(stillOpen ? { detail } : {}) });
   }
 
+  function setStreaming(conversationId: string, next: Streaming | null) {
+    const { [conversationId]: _replaced, ...others } = get().streaming;
+    set({ streaming: next ? { ...others, [conversationId]: next } : others });
+  }
+
   async function send({ text, attachmentIds, conversationId }: HeldMessage): Promise<boolean> {
     // Pinned at submit time: switching conversations later cannot reroute this turn's events.
     const onEvent = new Channel<TurnEvent>();
@@ -102,21 +108,23 @@ export const useChat = create<ChatState>()((set, get) => {
         pending.push(event);
         return;
       }
-      set({ streaming: reduceStreaming(get().streaming, attemptId, event) });
+      setStreaming(conversationId, reduceStreaming(get().streaming[conversationId] ?? null, attemptId, event));
       if (event.type === "finished") void guarded(() => refresh(conversationId));
     };
     onEvent.onmessage = apply;
     try {
       const submitted = await commands.submitTurn(conversationId, text, attachmentIds, onEvent);
       attemptId = submitted.attempt.id;
-      set({ streaming: { attemptId, conversationId, text: "" } });
-      await refresh(conversationId);
+      setStreaming(conversationId, { attemptId, conversationId, text: "" });
+      // Events that arrived before the attempt ID are applied first, so deltas stay in order.
       pending.splice(0).forEach(apply);
-      return true;
     } catch (error) {
       set({ error: describe(error) });
       return false;
     }
+    // The turn is running; a failed refresh only delays showing the stored user message.
+    await guarded(() => refresh(conversationId));
+    return true;
   }
 
   async function guarded(work: () => Promise<void>) {
@@ -130,7 +138,7 @@ export const useChat = create<ChatState>()((set, get) => {
   return {
     conversations: [],
     detail: null,
-    streaming: null,
+    streaming: {},
     error: null,
     draft: "",
     projects: [],
@@ -192,6 +200,8 @@ export const useChat = create<ChatState>()((set, get) => {
     importSession: (session) =>
       guarded(async () => {
         const conversation = await commands.importProviderSession(get().provider, session.id, session.title);
+        // Copying the session's earlier turns shows its history and sets the baseline for later activity warnings.
+        await commands.refreshConversation(conversation.id).catch(() => null);
         set({ conversations: [conversation, ...get().conversations], sessions: null });
         await get().open(conversation.id);
       }),
@@ -305,7 +315,8 @@ export const useChat = create<ChatState>()((set, get) => {
 
     cancel: () =>
       guarded(async () => {
-        const streaming = get().streaming;
+        const conversationId = get().detail?.conversation.id;
+        const streaming = conversationId ? get().streaming[conversationId] : undefined;
         if (streaming) await commands.cancelTurn(streaming.attemptId);
       }),
 

@@ -11,3 +11,5 @@ probes/native/src-tauri/gen/
 
 # Starter archive duplicates the root docs
 ai-desktop-copilot-starter.zip
+app/test-results/
+app/playwright-report/

@@ -83,6 +83,14 @@ function describe(error: unknown): string {
 }
 
 /** Routes a finished recording: transcripts are sent or placed in the composer; nothing is sent otherwise. */
+/** Adds a transcript to the composer of the conversation it was recorded for, keeping anything already typed. */
+async function placeInDraft(conversationId: string, text: string) {
+  const chat = useChat.getState();
+  if (chat.detail?.conversation.id !== conversationId) await chat.open(conversationId);
+  const draft = useChat.getState().draft.trim();
+  useChat.setState({ draft: draft ? `${draft} ${text}` : text });
+}
+
 export function listenForRecordings() {
   return events.recordingEvent.listen(({ payload }) => {
     void poll();
@@ -92,9 +100,12 @@ export function listenForRecordings() {
       case "transcript": {
         const autoSubmit = useSettings.getState().settings?.autoSubmitTranscripts ?? false;
         if (autoSubmit) {
-          void chat.submit(finished.text, [], finished.conversationId);
+          // If it cannot be sent (for example a reply is still streaming), keep it for the user instead of losing it.
+          void chat.submit(finished.text, [], finished.conversationId).then((sent) => {
+            if (!sent) void placeInDraft(finished.conversationId, finished.text);
+          });
         } else {
-          useChat.setState({ draft: finished.text });
+          void placeInDraft(finished.conversationId, finished.text);
         }
         break;
       }

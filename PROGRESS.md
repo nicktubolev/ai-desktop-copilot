@@ -310,6 +310,21 @@ Probe: Tauri 2 app bundle (`CopilotProbe.app`, 4 MB) linking a Swift static libr
 - README rewritten from the starter text to describe the app, its requirements, build/install and development.
 - Known limits: forking a session is not built; floating over full-screen apps needs Menu bar only; several hand checks in the checklist below are still open.
 
+## Test pass and release 0.1.1 (2026-11-28)
+
+- **Live tests** (real accounts) passed 5/5: Codex text with resume, Codex screenshot, Codex session and model listing, Claude new session with resume and transcript lookup, and offline Ukrainian transcription. The test sessions were deleted.
+- **UI end-to-end**: Playwright (`pnpm e2e`, installed Chrome) drives the real frontend against a stateful in-memory backend (`src/dev/mock-ipc.ts`) that streams replies through real Channel callbacks. 27 tests cover: first message, streaming, Enter/Shift+Enter, stop, failure with retry, switching, copy, new/delete/import conversations, sidebar toggle, screenshots (auto and draft), documents and refusals, record/stop/discard, the source pill, settings switches, shortcut re-recording and duplicate refusal, profiles, the CLI-activity warning, the error banner, plus regressions below. The native window itself still needs the hand checklist; this shell has no Accessibility or Screen Recording permission.
+- **Independent review** (fresh agent) reported 15 findings. Each was verified, fixed and covered by a test where practical:
+  - A Claude conversation whose first turn failed tried `--resume` on a session that never existed. New sessions are now chosen by whether the transcript exists.
+  - Retrieval panicked on an empty file whose path matched. `AGENTS.md`/`CLAUDE.md` symlinked outside the project were read. Both fixed with tests.
+  - A turn whose finalization failed or panicked never emitted `Finished`, leaving the UI on Stop. A terminal failed event is now always sent.
+  - Two quick "Check with…" clicks could store the reply twice. The unknown turn is now claimed atomically.
+  - Cancel or stop while the recorder was still starting (mic prompt) orphaned a running recording. Startup is now tracked and honored.
+  - Codex deltas were not matched by turn, and a missing turn ID hung the loop. Both fixed.
+  - Frontend: per-conversation streaming (one reply no longer blocks or hijacks another), ordered event flush, a double-Enter guard, transcripts that cannot be sent are kept in the input box and appended to the right conversation, settings saves serialized with echo suppression (the slider no longer snaps back), imported Codex sessions copy their history (so the CLI warning does not fire on every send), and ⌘⇧X during transcription no longer stops an unrelated reply.
+  - Not changed: the Swift audio callback writes to disk inside its lock. This is a possible dropout risk, not a traced bug.
+- Checks: `cargo test` 54 passed; Vitest 6; Playwright 27; typecheck clean; the production bundle contains no mock code. Release 0.1.1 is installed in /Applications and tagged `v0.1.1`.
+
 ## Assessment of the requirements
 
 The spec is careful about authorization, data boundaries and delivery semantics, and those parts hold up. Changes proposed (applied to SPEC/PLAN where marked):

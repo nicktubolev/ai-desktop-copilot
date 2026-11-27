@@ -92,6 +92,9 @@ fn score_file(root: &Path, path: &Path, terms: &BTreeSet<String>) -> Option<Scor
 
 fn score(relative: String, text: &str, terms: &BTreeSet<String>) -> Option<ScoredFile> {
     let lines: Vec<String> = text.lines().map(str::to_owned).collect();
+    if lines.is_empty() {
+        return None;
+    }
     let lowered_path = relative.to_lowercase();
     let path_score = terms.iter().filter(|term| lowered_path.contains(term.as_str())).count() * 5;
     let hits: Vec<usize> = lines
@@ -141,7 +144,8 @@ fn push(text: String, context: &mut RetrievedContext, budget: usize) -> bool {
 pub fn retrieve(root: &Path, question: &str) -> RetrievedContext {
     let mut context = RetrievedContext::default();
     for name in INSTRUCTION_FILES {
-        let Ok(text) = std::fs::read_to_string(root.join(name)) else { continue };
+        let inside = root.join(name).canonicalize().ok().filter(|path| path.starts_with(root));
+        let Some(text) = inside.and_then(|path| std::fs::read_to_string(path).ok()) else { continue };
         let excerpt: String = text.chars().take(MAX_INSTRUCTIONS_CHARS).collect();
         let line_count = u32::try_from(excerpt.lines().count()).unwrap_or(u32::MAX);
         if push(format!("--- {name} (project instructions)\n{excerpt}\n"), &mut context, MAX_CONTEXT_CHARS) {
@@ -313,6 +317,27 @@ mod tests {
         assert!(excerpt.text.contains("revenue was 42"));
         assert!(excerpt.text.len() <= MAX_DOCUMENT_CHARS);
         assert!(excerpt.references.iter().all(|r| r.path == "report.pdf" && r.start_line > 1));
+    }
+
+    #[test]
+    fn an_empty_file_whose_path_matches_does_not_break_retrieval() {
+        let root = fixture_repo();
+        std::fs::write(root.join("src/init.py"), "").unwrap();
+        let context = retrieve(&root, "how does init work");
+        assert!(context.references.iter().all(|r| r.path != "src/init.py"));
+        std::fs::remove_dir_all(root).ok();
+    }
+
+    #[test]
+    fn instruction_files_linking_outside_the_project_are_not_read() {
+        let root = fixture_repo();
+        let outside = std::env::temp_dir().join(format!("outside-claude-{}.md", uuid::Uuid::now_v7()));
+        std::fs::write(&outside, "PRIVATE GLOBAL INSTRUCTIONS").unwrap();
+        std::os::unix::fs::symlink(&outside, root.join("CLAUDE.md")).unwrap();
+        let context = retrieve(&root, "anything");
+        assert!(!context.text.contains("PRIVATE GLOBAL"));
+        std::fs::remove_dir_all(root).ok();
+        std::fs::remove_file(outside).ok();
     }
 
     #[test]

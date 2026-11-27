@@ -62,16 +62,35 @@ impl Turns {
         drop(active);
 
         let this = self.clone();
-        let (turn_attempt, turn_message) = (attempt.clone(), user_message.clone());
+        let emit = Arc::new(emit);
+        let turn_attempt = attempt.clone();
+        let worker = {
+            let (this, emit, turn_message, turn_attempt) = (self.clone(), emit.clone(), user_message.clone(), attempt.clone());
+            tokio::spawn(async move { this.stream(&turn_attempt, &turn_message, &cancel, &*emit).await })
+        };
         tokio::spawn(async move {
-            let finished = this.stream(&turn_attempt, &turn_message, &cancel, &emit).await;
+            // The worker runs separately so a panic still ends here and the UI always gets a terminal event.
+            let finished = worker.await;
             this.active.lock().await.remove(&turn_attempt.id);
-            match finished {
-                Ok(event) => emit(event),
-                Err(error) => eprintln!("turn {} could not be finalized: {error}", turn_attempt.id),
-            }
+            let event = match finished {
+                Ok(Ok(event)) => event,
+                Ok(Err(error)) => this.fail_unfinalized(&turn_attempt, &format!("The reply could not be saved: {error}")).await,
+                Err(_) => this.fail_unfinalized(&turn_attempt, "The turn stopped unexpectedly.").await,
+            };
+            emit(event);
         });
         Ok(SubmittedTurn { attempt, user_message })
+    }
+
+    /// Best-effort terminal state for a turn whose normal finalization failed.
+    async fn fail_unfinalized(&self, attempt: &TurnAttempt, error: &str) -> TurnEvent {
+        eprintln!("turn {} could not be finalized: {error}", attempt.id);
+        let stored = self.store.finish_turn(&attempt.id, TurnState::Failed, "", Some(error)).await;
+        let attempt = match stored {
+            Ok((attempt, _)) => attempt,
+            Err(_) => TurnAttempt { state: TurnState::Failed, error: Some(error.to_owned()), ..attempt.clone() },
+        };
+        TurnEvent::Finished { attempt, assistant_message: None }
     }
 
     async fn stream(
@@ -151,7 +170,7 @@ impl Turns {
             prompt: &prompt,
             images: &images,
             client_message_id: &user_message.id,
-            new_session: existing.is_none(),
+            new_session: existing.is_none() || !session.as_deref().is_some_and(|id| self.providers.session_started(attempt.provider, id)),
         };
         self.providers.run_turn(attempt.provider, session.as_deref(), input, on_delta, cancel).await
     }
@@ -206,9 +225,20 @@ impl Turns {
     /// Resolves an unknown-delivery turn from the provider's own record, never by resending it.
     pub async fn reconcile(&self, attempt_id: &str) -> AppResult<Reconciliation> {
         let attempt = self.store.attempt(attempt_id).await?;
-        if attempt.state != TurnState::UnknownDelivery {
+        // Claiming the turn first makes a second, concurrent check fail instead of storing the reply twice.
+        let claimed = self.store.claim_unknown_turn(attempt_id).await?;
+        if !claimed {
             return Err(AppError::InvalidInput("only turns with unknown delivery can be checked".into()));
         }
+        let outcome = self.resolve_unknown(&attempt).await;
+        let settled = matches!(outcome, Ok(Reconciliation::Received | Reconciliation::NotReceived));
+        if !settled {
+            self.store.set_turn_state(attempt_id, TurnState::UnknownDelivery).await?;
+        }
+        outcome
+    }
+
+    async fn resolve_unknown(&self, attempt: &TurnAttempt) -> AppResult<Reconciliation> {
         let Some(session) = self.store.provider_session(&attempt.conversation_id, attempt.provider).await? else {
             return Ok(Reconciliation::Unsupported);
         };
@@ -228,7 +258,7 @@ impl Turns {
                 (TurnState::Failed, String::new(), Some("The provider never received this message."), Reconciliation::NotReceived)
             }
         };
-        self.store.finish_turn(attempt_id, state, &reply, error).await?;
+        self.store.finish_turn(&attempt.id, state, &reply, error).await?;
         Ok(outcome)
     }
 

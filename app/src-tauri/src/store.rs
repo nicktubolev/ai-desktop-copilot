@@ -359,6 +359,19 @@ impl Store {
             .ok_or_else(|| AppError::NotFound(format!("turn {attempt_id}")))
     }
 
+    /// Moves an unknown-delivery turn to pending; false when it was not (or no longer) unknown.
+    pub async fn claim_unknown_turn(&self, attempt_id: &str) -> AppResult<bool> {
+        let claimed = sqlx::query("UPDATE turn_attempts SET state = ?, updated_at = ? WHERE id = ? AND state = ?")
+            .bind(TurnState::Pending)
+            .bind(now_ms())
+            .bind(attempt_id)
+            .bind(TurnState::UnknownDelivery)
+            .execute(&self.pool)
+            .await?
+            .rows_affected();
+        Ok(claimed == 1)
+    }
+
     pub async fn set_turn_state(&self, attempt_id: &str, state: TurnState) -> AppResult<()> {
         sqlx::query("UPDATE turn_attempts SET state = ?, updated_at = ? WHERE id = ?")
             .bind(state)

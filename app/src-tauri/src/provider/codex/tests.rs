@@ -95,6 +95,7 @@ fn spawn_fake(script: Script, signed_in: bool) -> (RpcClient, Fake) {
                     Script::StreamAndComplete => vec![
                         json!({ "id": id, "result": { "turn": { "id": TURN } } }),
                         event("item/agentMessage/delta", json!({ "threadId": "other", "turnId": "x", "delta": "ignored" })),
+                        event("item/agentMessage/delta", json!({ "threadId": THREAD, "turnId": "earlier-turn", "delta": "stale" })),
                         event("item/agentMessage/delta", json!({ "threadId": THREAD, "turnId": TURN, "delta": "Hel" })),
                         event("item/agentMessage/delta", json!({ "threadId": THREAD, "turnId": TURN, "delta": "lo" })),
                         event("turn/completed", json!({ "threadId": THREAD, "turn": { "id": TURN, "status": "completed" } })),

@@ -415,3 +415,14 @@ async fn unseen_turns_include_running_ones_but_not_local_or_imported() {
     store.import_provider_turns(&conversation.id, &history).await.unwrap();
     assert_eq!(ids(store.unseen_provider_turns(&conversation.id, &history).await.unwrap()), ["cli-running"]);
 }
+
+#[tokio::test]
+async fn an_unknown_turn_can_be_claimed_for_checking_only_once() {
+    let store = memory_store().await;
+    let conversation = store.create_conversation(ProviderKind::Fixture, None).await.unwrap();
+    let (_, attempt) = store.begin_turn(&conversation.id, "hello", &[]).await.unwrap();
+    store.set_turn_state(&attempt.id, TurnState::UnknownDelivery).await.unwrap();
+
+    assert!(store.claim_unknown_turn(&attempt.id).await.unwrap());
+    assert!(!store.claim_unknown_turn(&attempt.id).await.unwrap(), "a concurrent second check must not proceed");
+}

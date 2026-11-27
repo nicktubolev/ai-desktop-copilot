@@ -140,6 +140,10 @@ impl Connection {
             Err(RpcError::Closed) => return Err(ProviderError::DeliveryUnknown("Codex exited while the message was being sent".into())),
             Err(RpcError::Server(message)) => return Err(ProviderError::Failed(message)),
         };
+        if turn_id.is_empty() {
+            // Codex accepted the message, so it must not be resent, but without a turn ID its completion is unknowable.
+            return Err(ProviderError::DeliveryUnknown("Codex accepted the message without a turn ID".into()));
+        }
 
         let mut interrupted = false;
         loop {
@@ -168,6 +172,10 @@ impl Connection {
             }
             match notification.method.as_str() {
                 "item/agentMessage/delta" => {
+                    let other_turn = params.get("turnId").and_then(Value::as_str).is_some_and(|id| id != turn_id);
+                    if other_turn {
+                        continue;
+                    }
                     if let Some(delta) = params.get("delta").and_then(Value::as_str) {
                         on_delta(delta);
                     }
