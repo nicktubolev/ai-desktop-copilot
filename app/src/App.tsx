@@ -42,6 +42,7 @@ export default function App() {
   }, [load]);
   useShortcuts();
   const view = useView((s) => s.view);
+  const sidebarOpen = useView((s) => s.sidebarOpen);
   useEffect(() => {
     void useSettings.getState().load();
     void useRecording.getState().refreshSpeech();
@@ -53,8 +54,9 @@ export default function App() {
 
   return (
     <div className="flex h-full">
-      <Sidebar />
+      {sidebarOpen && <Sidebar />}
       <main className="flex min-w-0 flex-1 flex-col">
+        <SidebarToggle />
         <ShareHidingBadge />
         <RecordingBar />
         <ErrorBanner />
@@ -242,6 +244,29 @@ function SessionPicker() {
           </span>
         </button>
       ))}
+    </div>
+  );
+}
+
+function SidebarToggle() {
+  const sidebarOpen = useView((s) => s.sidebarOpen);
+  const toggleSidebar = useView((s) => s.toggleSidebar);
+  const show = useView((s) => s.show);
+  return (
+    <div className="flex items-center gap-1 px-2 pt-1 text-neutral-500">
+      <button
+        className="rounded px-1.5 hover:bg-neutral-100 dark:hover:bg-neutral-800"
+        title={sidebarOpen ? "Hide sidebar" : "Show sidebar"}
+        aria-label={sidebarOpen ? "Hide sidebar" : "Show sidebar"}
+        onClick={toggleSidebar}
+      >
+        ☰
+      </button>
+      {!sidebarOpen && (
+        <button className="rounded px-1.5 hover:bg-neutral-100 dark:hover:bg-neutral-800" title="Settings" aria-label="Settings" onClick={() => show("settings")}>
+          ⚙
+        </button>
+      )}
     </div>
   );
 }

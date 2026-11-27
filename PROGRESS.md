@@ -276,6 +276,12 @@ Probe: Tauri 2 app bundle (`CopilotProbe.app`, 4 MB) linking a Swift static libr
 - Fork is not offered: the app has no fork flow yet.
 - Checks run: `cargo test` 50 passed (unseen turns include running ones and drop after import); typecheck, Vitest and the signed bundle are clean.
 
+## Phase 4 slice 12 — pinned overlay and slim layout (2026-11-27)
+
+- **Pin window** (formerly Keep window on top) now does more than raise the level. Through the Swift library it sets the NSWindow to the floating level and adds `canJoinAllSpaces` and `fullScreenAuxiliary`, so the window follows the user across Spaces and can sit beside full-screen apps. It stays visible when another app is focused. Changes run on the main thread. Turned on in the user's settings at their request.
+- The sidebar collapses (☰, remembered per machine) and the minimum window size is now 340×280, so the window can be a slim chat strip. ⚙ stays reachable while the sidebar is hidden.
+- Checks run: typecheck and Vitest clean; the signed bundle builds; `CGWindowList` reports the window at layer 3 (floating). Not yet verified by hand: following across Spaces and over a full-screen app. If full-screen apps still cover it, Menu bar only mode (accessory app) is the next lever.
+
 ## Assessment of the requirements
 
 The spec is careful about authorization, data boundaries and delivery semantics, and those parts hold up. Changes proposed (applied to SPEC/PLAN where marked):

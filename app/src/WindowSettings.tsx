@@ -25,8 +25,9 @@ export function WindowSettings() {
     <div className="space-y-2">
       <label className="flex items-center gap-2">
         <input type="checkbox" checked={settings.alwaysOnTop} onChange={(event) => void update({ alwaysOnTop: event.target.checked })} />
-        Keep window on top
+        Pin window
       </label>
+      <p className="-mt-1 text-xs text-neutral-500">Stays above other apps, on every desktop and next to full-screen apps.</p>
       <label className="flex items-center gap-2">
         Theme
         <select
