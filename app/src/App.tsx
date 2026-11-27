@@ -1,5 +1,5 @@
 import { convertFileSrc } from "@tauri-apps/api/core";
-import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import {
@@ -20,6 +20,7 @@ import { SCREENSHOT_PROMPT, useChat } from "./chat-store";
 import { providerLabel } from "./labels";
 import { ConversationProfilePicker, NewConversationProfile, ProfileEditor } from "./Profiles";
 import { useProfiles } from "./profiles-store";
+import { useView } from "./view-store";
 import { WindowSettings } from "./WindowSettings";
 import { listenForSettings, useSettings } from "./settings-store";
 import { listenForRecordings, useRecording } from "./recording-store";
@@ -40,7 +41,7 @@ export default function App() {
     void useProfiles.getState().load();
   }, [load]);
   useShortcuts();
-  const editingProfiles = useProfiles((s) => s.open);
+  const view = useView((s) => s.view);
   useEffect(() => {
     void useSettings.getState().load();
     void useRecording.getState().refreshSpeech();
@@ -57,9 +58,9 @@ export default function App() {
         <ShareHidingBadge />
         <RecordingBar />
         <ErrorBanner />
-        {editingProfiles ? (
-          <ProfileEditor />
-        ) : (
+        {view === "profiles" && <ProfileEditor />}
+        {view === "settings" && <SettingsPage />}
+        {view === "chat" && (
           <>
             <Conversation />
             <ExternalActivityBanner />
@@ -173,7 +174,7 @@ function Sidebar() {
           />
         ))}
       </nav>
-      <SettingsPanel />
+      <SettingsButton />
     </aside>
   );
 }
@@ -245,26 +246,64 @@ function SessionPicker() {
   );
 }
 
-function SettingsPanel() {
+function SettingsButton() {
+  const view = useView((s) => s.view);
+  const show = useView((s) => s.show);
+  const open = view === "settings";
+  return (
+    <button
+      className={`border-t border-neutral-200 px-3 py-2 text-left text-sm dark:border-neutral-800 ${open ? "bg-neutral-100 dark:bg-neutral-800" : ""}`}
+      onClick={() => show(open ? "chat" : "settings")}
+    >
+      ⚙ Settings
+    </button>
+  );
+}
+
+function SettingsPage() {
   const settings = useSettings((s) => s.settings);
   const update = useSettings((s) => s.update);
+  const show = useView((s) => s.show);
   if (!settings) return null;
   return (
-    <div className="space-y-3 border-t border-neutral-200 p-3 text-xs dark:border-neutral-800">
-      <label className="block">
-        <span className="flex items-center gap-2">
-          <input
-            type="checkbox"
-            checked={settings.autoSubmitScreenshots}
-            onChange={(event) => void update({ autoSubmitScreenshots: event.target.checked })}
-          />
-          Send screenshots right away (⌘⇧S)
-        </span>
-        <span className="mt-1 block text-neutral-500">The full screen image goes to the provider. Turn off to review it first.</span>
-      </label>
-      <SpeechSettings />
-      <ShareHidingToggle hidden={settings.hideFromScreenSharing} />
-      <WindowSettings />
+    <section className="flex-1 overflow-y-auto p-4 text-sm">
+      <div className="mx-auto max-w-md space-y-6">
+        <div className="flex items-center justify-between">
+          <h2 className="font-medium">Settings</h2>
+          <button className="rounded border px-2 py-0.5 text-xs" onClick={() => show("chat")}>
+            Done
+          </button>
+        </div>
+        <SettingsSection title="Screenshots">
+          <label className="block">
+            <span className="flex items-center gap-2">
+              <input
+                type="checkbox"
+                checked={settings.autoSubmitScreenshots}
+                onChange={(event) => void update({ autoSubmitScreenshots: event.target.checked })}
+              />
+              Send screenshots right away (⌘⇧S)
+            </span>
+            <span className="mt-1 block text-xs text-neutral-500">The full screen image goes to the provider. Turn off to review it first.</span>
+          </label>
+        </SettingsSection>
+        <SettingsSection title="Recording and transcription">
+          <SpeechSettings />
+        </SettingsSection>
+        <SettingsSection title="Window">
+          <ShareHidingToggle hidden={settings.hideFromScreenSharing} />
+          <WindowSettings />
+        </SettingsSection>
+      </div>
+    </section>
+  );
+}
+
+function SettingsSection({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <div className="space-y-3">
+      <h3 className="text-xs font-medium tracking-wide text-neutral-500 uppercase">{title}</h3>
+      {children}
     </div>
   );
 }
@@ -301,7 +340,7 @@ function SpeechSettings() {
   const selectClass = "rounded border border-neutral-300 bg-transparent px-1 dark:border-neutral-700";
   return (
     <div className="space-y-1">
-      <div className="flex gap-2">
+      <div className="flex flex-wrap gap-2">
         <select
           aria-label="Recording source"
           className={selectClass}
@@ -631,7 +670,7 @@ function Bubble({ role, content }: Pick<Message, "role" | "content">) {
   return (
     <div className={`flex ${isUser ? "justify-end" : "justify-start"}`}>
       <div
-        className={`prose prose-sm max-w-[85%] rounded-lg px-3 py-2 text-sm dark:prose-invert ${
+        className={`prose prose-sm max-w-[85%] rounded-lg px-3 py-2 text-sm dark:prose-invert prose-code:before:content-none prose-code:after:content-none ${
           isUser ? "bg-blue-600 text-white" : "bg-neutral-100 dark:bg-neutral-800"
         }`}
       >
@@ -675,19 +714,19 @@ function Composer() {
   return (
     <div className="border-t border-neutral-200 p-3 dark:border-neutral-800">
       {drafts.length > 0 && <AttachmentList attachments={drafts} align="start" onRemove={(id) => void discardAttachment(id)} />}
-      <div className="flex gap-2">
+      <div className="flex items-end gap-2">
       <button
-        className="rounded-md border px-2 text-sm"
+        className="size-9 shrink-0 rounded-md border text-sm"
         title="Capture the screen under the pointer (⌘⇧S)"
         onClick={() => void captureScreen()}
       >
         📷
       </button>
-      <button className="rounded-md border px-2 text-sm" title="Attach documents (text, code, PDF, DOCX)" onClick={() => void attachDocuments()}>
+      <button className="size-9 shrink-0 rounded-md border text-sm" title="Attach documents (text, code, PDF, DOCX)" onClick={() => void attachDocuments()}>
         📎
       </button>
       <button
-        className={`rounded-md border px-2 text-sm ${recordingPhase === "recording" ? "border-red-600 text-red-600" : ""}`}
+        className={`size-9 shrink-0 rounded-md border text-sm ${recordingPhase === "recording" ? "border-red-600 text-red-600" : ""}`}
         title="Start or stop recording (⌘⇧Space)"
         disabled={recordingPhase === "transcribing"}
         onClick={() => void toggleRecording()}
@@ -703,12 +742,12 @@ function Composer() {
         onKeyDown={onKeyDown}
       />
       {streaming ? (
-        <button className="rounded-md border px-3 text-sm" onClick={() => void cancel()}>
+        <button className="h-9 rounded-md border px-3 text-sm" onClick={() => void cancel()}>
           Cancel
         </button>
       ) : (
         <button
-          className="rounded-md bg-blue-600 px-3 text-sm text-white disabled:opacity-40"
+          className="h-9 rounded-md bg-blue-600 px-3 text-sm text-white disabled:opacity-40"
           disabled={!hasConversation || (!text.trim() && !drafts.some((draft) => draft.kind === "screenshot"))}
           onClick={() => void send()}
         >

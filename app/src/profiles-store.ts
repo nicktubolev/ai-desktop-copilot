@@ -5,8 +5,6 @@ import { describe, useChat } from "./chat-store";
 
 type ProfilesState = {
   profiles: Profile[];
-  /** Whether the profile editor replaces the conversation view. */
-  open: boolean;
   /** Profile open in the editor, if any. */
   editing: Profile | null;
   documents: ProfileDocument[];
@@ -29,7 +27,6 @@ async function guarded(work: () => Promise<void>) {
 
 export const useProfiles = create<ProfilesState>()((set, get) => ({
   profiles: [],
-  open: false,
   editing: null,
   documents: [],
 

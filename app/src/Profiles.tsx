@@ -3,6 +3,7 @@ import { PROVIDER_KINDS, type Profile } from "./bindings";
 import { useChat } from "./chat-store";
 import { providerLabel } from "./labels";
 import { useProfiles } from "./profiles-store";
+import { useView } from "./view-store";
 
 const EDIT_PROFILES = "__edit__";
 const selectClass = "rounded border border-neutral-300 bg-transparent px-1 dark:border-neutral-700";
@@ -21,7 +22,7 @@ export function NewConversationProfile() {
       onChange={(event) => {
         const value = event.target.value;
         if (value === EDIT_PROFILES) {
-          void edit(profiles.find((profile) => profile.id === newProfileId) ?? null).then(() => useProfiles.setState({ open: true }));
+          void edit(profiles.find((profile) => profile.id === newProfileId) ?? null).then(() => useView.getState().show("profiles"));
           return;
         }
         void chooseNewProfile(profiles.find((profile) => profile.id === value) ?? null);
@@ -71,7 +72,7 @@ export function ProfileEditor() {
     <section className="flex-1 overflow-y-auto p-4 text-sm">
       <div className="mb-3 flex items-center justify-between">
         <h2 className="font-medium">Profiles</h2>
-        <button className="rounded border px-2 py-0.5 text-xs" onClick={() => useProfiles.setState({ open: false })}>
+        <button className="rounded border px-2 py-0.5 text-xs" onClick={() => useView.getState().show("chat")}>
           Done
         </button>
       </div>
