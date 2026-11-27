@@ -1,0 +1,258 @@
+use std::{
+    path::Path,
+    time::{SystemTime, UNIX_EPOCH},
+};
+
+use sqlx::{
+    sqlite::{SqliteConnectOptions, SqliteJournalMode},
+    SqlitePool,
+};
+
+use crate::{
+    error::{AppError, AppResult},
+    model::{Conversation, ConversationDetail, Message, ProviderKind, Role, TurnAttempt, TurnState},
+};
+
+pub fn now_ms() -> i64 {
+    let elapsed = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default();
+    i64::try_from(elapsed.as_millis()).unwrap_or(i64::MAX)
+}
+
+const DEFAULT_TITLE: &str = "New conversation";
+
+fn new_id() -> String {
+    uuid::Uuid::now_v7().to_string()
+}
+
+#[derive(Clone)]
+pub struct Store {
+    pool: SqlitePool,
+}
+
+impl Store {
+    pub async fn open(path: &Path) -> AppResult<Self> {
+        let options = SqliteConnectOptions::new()
+            .filename(path)
+            .create_if_missing(true)
+            .journal_mode(SqliteJournalMode::Wal)
+            .foreign_keys(true);
+        Self::from_pool(SqlitePool::connect_with(options).await?).await
+    }
+
+    pub async fn from_pool(pool: SqlitePool) -> AppResult<Self> {
+        sqlx::migrate!()
+            .run(&pool)
+            .await
+            .map_err(|e| AppError::Database(e.to_string()))?;
+        let store = Self { pool };
+        store.mark_interrupted_turns().await?;
+        Ok(store)
+    }
+
+    /// A turn left non-terminal by a crash may already have reached the provider, so it must not be replayed.
+    async fn mark_interrupted_turns(&self) -> AppResult<()> {
+        sqlx::query("UPDATE turn_attempts SET state = ?, updated_at = ? WHERE state IN (?, ?)")
+            .bind(TurnState::UnknownDelivery)
+            .bind(now_ms())
+            .bind(TurnState::Pending)
+            .bind(TurnState::Streaming)
+            .execute(&self.pool)
+            .await?;
+        Ok(())
+    }
+
+    pub async fn create_conversation(&self, provider: ProviderKind) -> AppResult<Conversation> {
+        let now = now_ms();
+        let conversation = Conversation {
+            id: new_id(),
+            title: DEFAULT_TITLE.into(),
+            provider,
+            created_at: now,
+            updated_at: now,
+        };
+        sqlx::query("INSERT INTO conversations (id, title, provider, created_at, updated_at) VALUES (?, ?, ?, ?, ?)")
+            .bind(&conversation.id)
+            .bind(&conversation.title)
+            .bind(conversation.provider)
+            .bind(conversation.created_at)
+            .bind(conversation.updated_at)
+            .execute(&self.pool)
+            .await?;
+        Ok(conversation)
+    }
+
+    pub async fn list_conversations(&self) -> AppResult<Vec<Conversation>> {
+        Ok(sqlx::query_as("SELECT * FROM conversations ORDER BY updated_at DESC")
+            .fetch_all(&self.pool)
+            .await?)
+    }
+
+    pub async fn conversation_detail(&self, conversation_id: &str) -> AppResult<ConversationDetail> {
+        let conversation: Conversation = sqlx::query_as("SELECT * FROM conversations WHERE id = ?")
+            .bind(conversation_id)
+            .fetch_optional(&self.pool)
+            .await?
+            .ok_or_else(|| AppError::NotFound(format!("conversation {conversation_id}")))?;
+        let messages = sqlx::query_as("SELECT * FROM messages WHERE conversation_id = ? ORDER BY created_at, id")
+            .bind(conversation_id)
+            .fetch_all(&self.pool)
+            .await?;
+        let attempts = sqlx::query_as("SELECT * FROM turn_attempts WHERE conversation_id = ? ORDER BY created_at, id")
+            .bind(conversation_id)
+            .fetch_all(&self.pool)
+            .await?;
+        Ok(ConversationDetail { conversation, messages, attempts })
+    }
+
+    /// Persists the user message and its pending attempt together, before anything is sent.
+    pub async fn begin_turn(&self, conversation_id: &str, text: &str) -> AppResult<(Message, TurnAttempt)> {
+        let mut tx = self.pool.begin().await?;
+        let conversation: Conversation = sqlx::query_as("SELECT * FROM conversations WHERE id = ?")
+            .bind(conversation_id)
+            .fetch_optional(&mut *tx)
+            .await?
+            .ok_or_else(|| AppError::NotFound(format!("conversation {conversation_id}")))?;
+        let now = now_ms();
+        let message = Message {
+            id: new_id(),
+            conversation_id: conversation.id.clone(),
+            role: Role::User,
+            content: text.to_owned(),
+            created_at: now,
+        };
+        insert_message(&mut tx, &message).await?;
+        let attempt = TurnAttempt {
+            id: new_id(),
+            conversation_id: conversation.id.clone(),
+            user_message_id: message.id.clone(),
+            assistant_message_id: None,
+            provider: conversation.provider,
+            state: TurnState::Pending,
+            error: None,
+            created_at: now,
+            updated_at: now,
+        };
+        sqlx::query(
+            "INSERT INTO turn_attempts (id, conversation_id, user_message_id, provider, state, created_at, updated_at) \
+             VALUES (?, ?, ?, ?, ?, ?, ?)",
+        )
+        .bind(&attempt.id)
+        .bind(&attempt.conversation_id)
+        .bind(&attempt.user_message_id)
+        .bind(attempt.provider)
+        .bind(attempt.state)
+        .bind(attempt.created_at)
+        .bind(attempt.updated_at)
+        .execute(&mut *tx)
+        .await?;
+        if conversation.title == DEFAULT_TITLE {
+            let title: String = text.chars().take(60).collect();
+            sqlx::query("UPDATE conversations SET title = ? WHERE id = ?")
+                .bind(title.trim())
+                .bind(&conversation.id)
+                .execute(&mut *tx)
+                .await?;
+        }
+        touch_conversation(&mut tx, &conversation.id, now).await?;
+        tx.commit().await?;
+        Ok((message, attempt))
+    }
+
+    pub async fn set_turn_state(&self, attempt_id: &str, state: TurnState) -> AppResult<()> {
+        sqlx::query("UPDATE turn_attempts SET state = ?, updated_at = ? WHERE id = ?")
+            .bind(state)
+            .bind(now_ms())
+            .bind(attempt_id)
+            .execute(&self.pool)
+            .await?;
+        Ok(())
+    }
+
+    /// Records the terminal state and any (possibly partial) assistant text in one transaction.
+    pub async fn finish_turn(
+        &self,
+        attempt_id: &str,
+        state: TurnState,
+        assistant_text: &str,
+        error: Option<&str>,
+    ) -> AppResult<(TurnAttempt, Option<Message>)> {
+        debug_assert!(state.is_terminal());
+        let mut tx = self.pool.begin().await?;
+        let attempt: TurnAttempt = sqlx::query_as("SELECT * FROM turn_attempts WHERE id = ?")
+            .bind(attempt_id)
+            .fetch_one(&mut *tx)
+            .await?;
+        let now = now_ms();
+        let assistant_message = if assistant_text.is_empty() {
+            None
+        } else {
+            let message = Message {
+                id: new_id(),
+                conversation_id: attempt.conversation_id.clone(),
+                role: Role::Assistant,
+                content: assistant_text.to_owned(),
+                created_at: now,
+            };
+            insert_message(&mut tx, &message).await?;
+            Some(message)
+        };
+        let assistant_message_id = assistant_message.as_ref().map(|m| m.id.clone());
+        sqlx::query("UPDATE turn_attempts SET state = ?, error = ?, assistant_message_id = ?, updated_at = ? WHERE id = ?")
+            .bind(state)
+            .bind(error)
+            .bind(&assistant_message_id)
+            .bind(now)
+            .bind(attempt_id)
+            .execute(&mut *tx)
+            .await?;
+        touch_conversation(&mut tx, &attempt.conversation_id, now).await?;
+        tx.commit().await?;
+        let attempt = TurnAttempt { state, error: error.map(str::to_owned), assistant_message_id, updated_at: now, ..attempt };
+        Ok((attempt, assistant_message))
+    }
+}
+
+impl Store {
+    pub async fn provider_session(&self, conversation_id: &str, provider: ProviderKind) -> AppResult<Option<String>> {
+        Ok(sqlx::query_scalar("SELECT provider_session_id FROM provider_bindings WHERE conversation_id = ? AND provider = ?")
+            .bind(conversation_id)
+            .bind(provider)
+            .fetch_optional(&self.pool)
+            .await?)
+    }
+
+    pub async fn bind_provider_session(&self, conversation_id: &str, provider: ProviderKind, session_id: &str) -> AppResult<()> {
+        sqlx::query(
+            "INSERT INTO provider_bindings (conversation_id, provider, provider_session_id, created_at) VALUES (?, ?, ?, ?) \
+             ON CONFLICT (conversation_id) DO UPDATE SET provider = excluded.provider, provider_session_id = excluded.provider_session_id",
+        )
+        .bind(conversation_id)
+        .bind(provider)
+        .bind(session_id)
+        .bind(now_ms())
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+}
+
+async fn insert_message(tx: &mut sqlx::SqliteConnection, message: &Message) -> AppResult<()> {
+    sqlx::query("INSERT INTO messages (id, conversation_id, role, content, created_at) VALUES (?, ?, ?, ?, ?)")
+        .bind(&message.id)
+        .bind(&message.conversation_id)
+        .bind(message.role)
+        .bind(&message.content)
+        .bind(message.created_at)
+        .execute(tx)
+        .await?;
+    Ok(())
+}
+
+async fn touch_conversation(tx: &mut sqlx::SqliteConnection, conversation_id: &str, now: i64) -> AppResult<()> {
+    sqlx::query("UPDATE conversations SET updated_at = ? WHERE id = ?")
+        .bind(now)
+        .bind(conversation_id)
+        .execute(tx)
+        .await?;
+    Ok(())
+}

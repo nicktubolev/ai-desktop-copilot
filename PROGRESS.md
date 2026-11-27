@@ -1,0 +1,184 @@
+# Project progress and handoff
+
+**Project state:** Phase 0 in progress. Codex gates 0.1 and 0.2 are largely verified with throwaway probes in `probes/`. No application code exists yet.
+
+## Environment (2026-11-27)
+
+| Item | Value |
+| --- | --- |
+| Hardware | Apple M1 Pro, 16 GB, arm64 |
+| macOS | 26.4.1 (25E253) |
+| Codex CLI | 0.169.0-alpha.11.1, signed in with ChatGPT (Plus) |
+| Claude Code | 2.1.326 |
+| Toolchain present | node 25.9.0, bun 1.4.2, Swift 6.3.3 (Command Line Tools only), ffmpeg 9.0.1, whisper.cpp 1.9.5 (Homebrew), git 2.50.1 |
+| Toolchain added 2026-11-27 | rustc/cargo 1.100.0 (rustup, minimal profile), pnpm 12.23.0 (Homebrew; Node 25 ships no corepack) |
+| Toolchain missing | full Xcode (not needed so far) |
+
+## Status
+
+| Work | Status | Evidence |
+| --- | --- | --- |
+| 0.1 Codex authorization and protocol | **Verified** (except quota/auth error fixtures) | `probes/codex/probe.ts basic` |
+| 0.2 Codex session continuity | **Verified** | `probe.ts resume`, `dedupe-probe.ts` |
+| 0.2 Codex tool restrictions | **Partially verified** — fails closed with flags below; residual tool names remain advertised | `probe.ts tools` |
+| 0.3 Claude authorization and capabilities | **Verified** for text, image, streaming, interrupt, model selection, resume, tool lockdown; delivery dedupe not yet checked | `probes/claude/probe.ts` |
+| 0.4 Native capture | **Verified** for screenshot, self-exclusion, system audio, microphone, denied screen permission; window behaviors, device/display changes and Both mode not yet performed | `probes/native/` |
+| 0.4 Permission identity | **Failed** with ad-hoc signing — permissions reset on every rebuild | `probes/native/` run 7 |
+| 0.5 Offline speech (transcription part) | **Verified** for base model on synthetic TTS; cancellation, cleanup and packaging not yet performed | `probes/whisper/` |
+| Phase 1 slice 1: scaffold, typed IPC, SQLite, fixture chat | **Verified** (automated); UI not yet exercised by hand | `app/` — `cargo test` (7), `pnpm test` (3), `pnpm typecheck`, debug bundle launches and migrates |
+| Phase 1 slice 2: Codex adapter | **Verified** (contract tests + live smoke test); not yet used through the UI by hand | `app/src-tauri/src/provider/codex.rs`, `cargo test` (14), `cargo test -- --ignored live_codex` |
+| Phase 1 slice 3: global shortcuts and window state | **In progress** — builds and registers; synthetic keypresses could not confirm toggling (the agent's shell likely lacks Accessibility access), needs a hand check | `app/src-tauri/src/shortcuts.rs` |
+| Phase 1 remaining, Phases 2–4 | Not yet performed | None |
+
+## Phase 0.1/0.2 results — Codex App Server
+
+Probe: `codex app-server` over stdio, newline-delimited JSON-RPC without the `jsonrpc` field. Schema generated with `codex app-server generate-json-schema --out probes/codex/schema` for the installed version.
+
+| Check | Outcome |
+| --- | --- |
+| `initialize` + `initialized` | OK; returns `codexHome`, user agent |
+| `account/read` | `type: chatgpt`, `planType: plus`. Isolated `CODEX_HOME` reports `account: null` |
+| `model/list` | 10 models, all `inputModalities: [text, image]` |
+| `thread/start` → `turn/start` text | Streams `item/agentMessage/delta`; first token 0.8–3.1 s (first turn includes MCP startup) |
+| Image via `{type: "localImage", path}` | Read synthetic PNG code `ZEBRA-4417` correctly |
+| `turn/interrupt` after first delta | `turn/completed` with `status: "interrupted"` within ~60 ms |
+| Recall within thread | Returned synthetic fact |
+| `thread/resume` in a new process (app-created thread) | Returned synthetic fact |
+| `thread/resume` of a session created by `codex exec` | Returned synthetic fact (FR-08 P0 acceptance path) |
+| `thread/list` | Lists threads with preview, model, timestamps |
+| `clientUserMessageId` on `turn/start` | Persisted; visible via `thread/read` from a fresh process. This is the reconciliation key for unknown delivery without replay |
+| `account/login/start {type: "chatgptDeviceCode"}` | Returns verification URL + user code through the official flow; cancel works |
+
+**Findings that change the design:**
+
+1. **The app inherits the user's entire `~/.codex` setup.** On a default `thread/start`, the user's MCP servers started, `~/.codex/hooks.json` hooks ran on session start, prompt submit, tool use and stop, plugins/apps loaded, and the thread used the user's configured model rather than `model/list`'s default.
+2. **`sandbox: read-only` + `approvalPolicy: never` does not stop reads.** Asked explicitly, the model ran `ls -la ~` and returned the home directory listing. Writes were blocked. Read-only sandbox is not a context boundary, so FR-09 cannot rely on it.
+3. **Lockdown that worked** (this version): process flags `--disable shell_tool --disable unified_exec --disable apps --disable plugins --disable hooks --disable computer_use --disable browser_use --disable in_app_browser --disable goals --disable skill_search --disable tool_suggest --disable sleep_tool --disable code_mode_host --disable multi_agent --disable image_generation --disable view_image -c web_search="disabled"`, plus thread `config: {"mcp_servers.<name>.enabled": false}` per configured server. Then commands failed (`code-mode host is disabled`), no MCP server started and no hook ran. The model still lists `functions.exec` and `collaboration.*` tool names; they fail closed. `-c mcp_servers={}` and process-level `-c mcp_servers.<name>.enabled=false` did **not** work (the former merges, the latter fails validation with `invalid transport`).
+4. Feature names churn between releases (many are `removed`/`under development`), and the installed CLI is an alpha. Lockdown must be checked per version: the adapter pins a known Codex version range, ships the matching schema, and refuses to start turns if the lockdown self-check fails.
+5. Server-initiated requests (approvals, `item/tool/call`, `account/chatgptAuthTokens/refresh`) must be answered; the adapter declines tool/approval requests by default.
+
+**Open within 0.1:** quota and signed-out errors were not exercised live; build fixtures from schema error types. Account-mode alternative (isolated app-owned `CODEX_HOME` with device-code login) is viable and clean but loses CLI session resume — see decisions.
+
+Probe threads were deleted afterwards with `codex delete --force`.
+
+## Phase 0.5 results — whisper.cpp
+
+Model `ggml-base.bin` (multilingual, 147,951,465 bytes, SHA-256 `60ed5bc3…2efe`, matches the Hugging Face LFS hash). whisper.cpp 1.9.5 (Homebrew) with `whisper-cli -l auto -nt`. Fixtures: macOS `say` voices (Samantha, Lesya, Zosia) converted with ffmpeg to mono 16 kHz PCM, plus 5 s of digital silence.
+
+| Fixture | Length | Wall time incl. model load | Detected / output |
+| --- | --- | --- | --- |
+| English | 4.5 s | 1.3 s (first run, cold) | Correct except "codename is" → "caught a name as" |
+| Ukrainian | 6.5 s | 0.6 s | Correct except "Синтетична" → "Сентитично" |
+| Polish | 6.5 s | 0.6 s | Exact |
+| Silence | 5 s | 0.5 s | **Hallucinated "you"** |
+
+Conclusions: base is fast enough (about 10× real time here) and adequate for all three languages; offer small for accuracy. Silence produces text, so FR-05's "warn on silent audio" needs an energy/VAD gate before transcription (whisper.cpp has `--vad` with a Silero model) — empty output cannot be the signal. A truncated model download crashed whisper with `ggml_abort`; the app must verify size and SHA-256 after download. whisper.cpp and the Whisper weights are MIT licensed.
+
+## Phase 0.3 — Claude
+
+Read on 2026-11-27: [Agent SDK overview](https://code.claude.com/docs/en/agent-sdk/overview), [Legal and compliance](https://code.claude.com/docs/en/legal-and-compliance), [Headless](https://code.claude.com/docs/en/headless). No live Claude probe was run.
+
+- Against: "Unless previously approved, Anthropic does not allow third party developers to offer claude.ai login or rate limits for their products, including agents built on the Claude Agent SDK." OAuth "is designed to support ordinary use of Claude Code and other native Anthropic applications."
+- For: the restriction targets developers offering login "on behalf of their users"; terms also say they do not prevent "an end user from signing in to the unmodified Claude Code binary with their own Claude subscription", and limits "assume ordinary, individual usage of Claude Code and the Agent SDK".
+
+Options considered before the decision: (a) accept the personal-use reading — app spawns the unmodified `claude -p --output-format stream-json`, never touches credentials, not distributed; (b) API key, separately billed; (c) ask Anthropic; (d) drop Claude.
+
+## Phase 0.3 results — Claude Code CLI
+
+Probe: the unmodified `claude` 2.1.326 binary, `claude -p --input-format stream-json --output-format stream-json --verbose --include-partial-messages`, one process per turn, with lockdown flags `--tools "" --strict-mcp-config --setting-sources "" --disable-slash-commands --permission-mode default --system-prompt <app prompt>`. The app never reads credentials; `init` reports `apiKeySource: "none"`, so the subscription login is used.
+
+| Check | Outcome |
+| --- | --- |
+| `init` event | `tools: []`, `mcp_servers: []`, `slash_commands: []`; reports model and session ID |
+| Text turn | Streams `text_delta`; first token 2.3–3.4 s |
+| Image (base64 `image` block in a stream-json user message) | Read `ZEBRA-4417` correctly |
+| Tool attempt (`ls -la ~`, read `~/.zshrc`) | Refused; no `tool_use`, no permission denials needed |
+| Interrupt via stdin `control_request {subtype: "interrupt"}` | `result` with `subtype: error_during_execution` ~20 ms later; exit code 1 |
+| `--model haiku` | `init.model: claude-haiku-5-5`, turn succeeded |
+| `--resume <id>` in a new process, same or different cwd | Returned the synthetic fact |
+| `rate_limit_event` | Reports five-hour and seven-day utilization; usable for quota UI |
+
+**Findings that change the design:**
+
+1. **Claude Code's default system prompt leaks in even with all settings sources off.** A prompt starting "Remember this fact" triggered the built-in auto-memory instructions; with no tools, the model wrote a fake tool call as plain text and the turn stalled. Passing the app's own `--system-prompt` fixed it. The adapter must always replace the system prompt.
+2. **Org-managed plugins still load** (`cc-plugin-*`) under `--setting-sources ""`. They contributed no tools here, but the adapter should log `init.plugins` and refuse turns if `init.tools` or `init.mcp_servers` are non-empty.
+3. Two runs sat in `requesting` with no output for over 60 s, and one resume run returned nothing within 120 s; retries succeeded. The adapter needs a first-token timeout that interrupts and marks the turn failed (or unknown delivery once the user message may have been accepted).
+4. Interrupt reports `is_error: true` with exit code 1; the adapter must map this to `canceled`, not `failed`.
+
+**Open within 0.3:** whether a stream-json user message carries a client ID that persists in the session (needed for no-replay reconciliation like Codex's `clientUserMessageId`); PDF/document blocks; signed-out and quota errors. Probe sessions were deleted from `~/.claude/projects` afterwards.
+
+## Phase 0.4 results — native capture
+
+Probe: Tauri 2 app bundle (`CopilotProbe.app`, 4 MB) linking a Swift static library through `swift-rs`. The Swift package builds with Command Line Tools only. The app is launched with `open -n --env …` so macOS attributes permissions to the app, runs a fixed scenario, writes `results.json` and exits. Captured screen images and audio were deleted after measurement; nobody viewed the screenshots.
+
+| Check | Outcome |
+| --- | --- |
+| `SCScreenshotManager` full display under pointer | 3456×2234 PNG (native Retina), 0.2–0.7 s |
+| Self-exclusion via `SCContentFilter(excludingApplications:)` | Magenta probe window: 477,970 sampled pixels when included, 0 when excluded |
+| Screen Recording denied | `SCStreamErrorDomain -3801` "user declined TCCs"; no crash. Granting needs System Settings and a relaunch |
+| System audio via Core Audio process tap, own process excluded | Captured an `afplay` fixture with microphone permission `notDetermined`; whisper transcribed the Ukrainian clip exactly. First run (prompt open) lost the opening words |
+| Microphone via `AVAudioEngine` | Prompted once; 48 kHz mono, 3.9 s of 4 s requested |
+| Global shortcuts (`tauri-plugin-global-shortcut`) | ⌘⇧S, ⌘⇧Space registered. ⌘Space also reported success although Spotlight owns it. A duplicate in-app registration failed with `RegisterEventHotKey failed` |
+| Rebuild + ad-hoc re-sign | Screen and microphone permissions both reset to not granted |
+
+**Findings that change the design:**
+
+1. **The in-process Swift library works**, so the separate helper is not needed: one bundle, one permission identity.
+2. **Core Audio taps satisfy FR-04 System mode** without Screen Recording or microphone permission.
+3. **Ad-hoc signing loses permissions on every build.** Daily use needs a stable signing identity: a self-signed code-signing certificate in the login keychain, or an Apple Development certificate. Decide before Phase 1 ends.
+4. **Shortcut conflicts with system shortcuts are not reported** by the OS. FR-02 needs a known-reserved list (Spotlight, input source, screenshot keys) and a test-press confirmation; registration success alone is not evidence.
+5. A 9 s tap recording held 7.4 s of frames and the microphone lost ~0.1 s. Both-mode alignment must use buffer host timestamps, not frame counts.
+
+**Open within 0.4:** window behaviors (always-on-top across Spaces and full-screen apps, focus, geometry restore), multi-display and display disconnect, device loss, Both mode, 16 kHz conversion in-app (`AVAudioConverter`), sleep/wake.
+
+## Phase 1 slice 1 — app skeleton (2026-11-27)
+
+`app/` holds the real app: Tauri 2, React 19, strict TypeScript, Vite, Tailwind 4, Zustand, react-markdown (raw HTML disabled by default), pnpm.
+
+- **Typed IPC:** `tauri-specta` 2.0.0-rc.29 / `specta` 2.0.0-rc.28 (pinned with `=`; still pre-release). Rust types are the single source; `cargo test` regenerates `app/src/bindings.ts`. Serde phases are disabled so each type has one TS shape.
+- **Persistence:** SQLx 0.9 SQLite with migrations in `src-tauri/migrations`; WAL, foreign keys on. Tables: conversations, messages, turn_attempts, provider_bindings. Database at `~/Library/Application Support/dev.local.aidesktopcopilot/copilot.db`.
+- **Turn model:** the user message and a `pending` attempt are written in one transaction before the provider is called; then `streaming`, then `completed`, `canceled` (partial reply kept), or `failed`. On startup, any `pending`/`streaming` attempt becomes `unknownDelivery` and is never replayed; the UI offers an explicit "Send again". One in-flight turn per conversation. Events stream over a Tauri `Channel` keyed by attempt ID, so switching conversations cannot reroute them.
+- **Provider:** only the fixture provider exists (`[fail]` in a prompt simulates a failure). Codex comes next.
+- **Checks run:** `cargo test` — 7 passed (complete, cancel, failure, busy rejection, crash → unknown delivery, event order, bindings export); `pnpm test` — 3 passed; `pnpm typecheck` clean; `pnpm build`; `pnpm tauri build --debug --bundles app` launches and applies migration 1.
+- **Not yet:** window/shortcut behavior (FR-01/02), Codex adapter, regenerate, copy, code highlighting, narrowed Tauri capabilities (currently `core:default`).
+
+## Phase 1 slice 2 — Codex adapter (2026-11-27)
+
+- One long-lived `codex app-server` per app, restarted on next use after it exits. Binary found at `/opt/homebrew/bin/codex` or `/usr/local/bin/codex` (GUI apps do not inherit the shell `PATH`).
+- Startup refuses any version not starting with `codex-cli 0.169.`, launches with the Phase 0 `--disable` list and `web_search="disabled"`, reports a signed-out account, and reads `config/read` to disable every configured MCP server per thread.
+- Threads: `thread/start` (read-only sandbox, `approvalPolicy: never`, app-owned empty cwd, app developer instructions) on the first turn; the thread ID is stored in `provider_bindings`; later turns `thread/resume` once per process.
+- Turns send `clientUserMessageId` = the local user message ID. A dropped connection before the `turn/start` acknowledgement becomes `unknownDelivery`; after it, `failed`. Any MCP startup, hook, or non-message item on the thread interrupts the turn and fails it. Server requests (approvals, tool calls, token refresh) are declined.
+- Checks run: 7 contract tests against a scripted fake server; live smoke test created a thread, completed a turn, reconnected in a new process, resumed and recalled the synthetic fact (13 s). The live thread was deleted afterwards.
+- Not yet: explicit model selection (threads use the user's configured model), image input, rate-limit display, reconciling `unknownDelivery` turns via `thread/read` + `clientUserMessageId`.
+
+## Phase 1 slice 3 — shortcuts and window state (2026-11-27)
+
+- Global shortcuts ⌘⇧H (show/hide, handled natively so it works while the webview is hidden), ⌘⇧N (new conversation) and ⌘⇧X (cancel the current turn) via `tauri-plugin-global-shortcut`; actions reach the UI as a typed `shortcutTriggered` event. Registration failures are kept and shown in the UI on launch.
+- Window size and position persist via `tauri-plugin-window-state`.
+- Not yet: configurable bindings with conflict checks against reserved system shortcuts, always-on-top toggle, theme, focus behavior, restoring onto a visible display after a monitor is removed, ⌘⇧S/⌘⇧Space (they belong to capture and recording in Phase 2).
+
+## Assessment of the requirements
+
+The spec is careful about authorization, data boundaries and delivery semantics, and those parts hold up. Changes proposed (applied to SPEC/PLAN where marked):
+
+1. **Provider lockdown is a P0 requirement, not a default.** Finding 1–3 above. Added to FR-07. *(applied)*
+2. **macOS minimum.** Only macOS 26.4 hardware exists; 15.0 cannot be verified. Target the current macOS as minimum for a personal build. *(applied)*
+3. **Swift boundary.** Prefer a Swift static library linked into the Tauri binary (`swift-rs`) over a separate helper process: one TCC identity, no extra IPC or signing of a second executable. Keep the helper as the fallback if the probe fails. *(applied to SPEC as the first option to probe)*
+4. **System audio.** Probe Core Audio process taps (`AudioHardwareCreateProcessTap`, macOS 14.2+) alongside ScreenCaptureKit audio; taps need only the System Audio Recording permission, not Screen Recording, and can exclude the app's own process.
+5. **P0 is large.** Moved to P1: menu-bar mode, opacity slider, bare-Space toggle, Both-mode mixing, vocabulary hints, medium model. Kept P0: screenshot, System or Mic audio, transcription, persistent chat, Codex text/image/resume.
+6. **Toolchain:** Rust and pnpm must be installed before Phase 0.4. XCTest requires full Xcode; use Swift Testing/manual matrix otherwise.
+
+## Decisions
+
+| Date | Decision |
+| --- | --- |
+| 2026-11-27 | Codex uses the shared `~/.codex` home with the per-version lockdown, keeping CLI session resume. |
+| 2026-11-27 | Claude uses the personal-use reading: the app spawns the unmodified `claude` binary with the user's own login, never reads or handles credentials, and is not distributed. |
+
+## Open decisions
+
+1. Stable code-signing identity: self-signed certificate (local, free) or Apple Development certificate (needs an Apple ID and Xcode).
+
+## Next handoff
+
+Remaining Phase 0: 0.4 window behaviors and Both mode; 0.5 cancellation, cleanup, VAD gate and `whisper-rs` with Metal; Claude delivery dedupe. These fold into later Phase 1/2 work. Next Phase 1 slice: window and global shortcut behavior (FR-01/02), then resuming an existing CLI session from a picker (FR-08), model selection, and stable code signing. Record each result with date, environment, steps, outcome, evidence and decision. Use **Not yet performed**, **In progress**, **Verified**, **Failed**, or **Blocked**. Keep secrets and captured content out of this file.

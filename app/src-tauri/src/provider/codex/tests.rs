@@ -1,0 +1,197 @@
+//! Contract tests against a scripted fake app-server speaking the same line protocol.
+use std::sync::Arc;
+
+use serde_json::{json, Value};
+use tokio::{
+    io::{AsyncBufReadExt, AsyncWriteExt, BufReader},
+    sync::Mutex,
+};
+use tokio_util::sync::CancellationToken;
+
+use super::*;
+
+const THREAD: &str = "thread-1";
+const TURN: &str = "turn-1";
+
+/// What the fake server does after receiving `turn/start`.
+#[derive(Clone, Copy)]
+enum Script {
+    StreamAndComplete,
+    CloseBeforeAck,
+    StartMcpServer,
+    AskForApproval,
+}
+
+struct Fake {
+    received: Arc<Mutex<Vec<Value>>>,
+}
+
+impl Fake {
+    async fn methods(&self) -> Vec<String> {
+        self.received.lock().await.iter().filter_map(|m| m["method"].as_str().map(str::to_owned)).collect()
+    }
+
+    async fn request(&self, method: &str) -> Value {
+        self.received.lock().await.iter().find(|m| m["method"] == method).cloned().unwrap_or(Value::Null)
+    }
+}
+
+fn spawn_fake(script: Script, signed_in: bool) -> (RpcClient, Fake) {
+    let (client_side, server_side) = tokio::io::duplex(64 * 1024);
+    let (client_read, client_write) = tokio::io::split(client_side);
+    let (server_read, mut server_write) = tokio::io::split(server_side);
+    let received = Arc::new(Mutex::new(Vec::new()));
+    let log = received.clone();
+
+    tokio::spawn(async move {
+        let mut lines = BufReader::new(server_read).lines();
+        while let Ok(Some(line)) = lines.next_line().await {
+            let message: Value = serde_json::from_str(&line).unwrap();
+            log.lock().await.push(message.clone());
+            let id = message["id"].clone();
+            let method = message["method"].as_str().unwrap_or_default().to_owned();
+            let account = if signed_in { json!({ "type": "chatgpt" }) } else { Value::Null };
+            let event = |method: &str, params: Value| json!({ "method": method, "params": params });
+            let replies: Vec<Value> = match method.as_str() {
+                "initialize" => vec![json!({ "id": id, "result": {} })],
+                "account/read" => vec![json!({ "id": id, "result": { "account": account } })],
+                "config/read" => vec![json!({ "id": id, "result": { "config": { "mcp_servers": { "notes": {}, "db": {} } } } })],
+                "thread/start" | "thread/resume" => vec![json!({ "id": id, "result": { "thread": { "id": THREAD } } })],
+                "turn/interrupt" => vec![
+                    json!({ "id": id, "result": {} }),
+                    event("turn/completed", json!({ "threadId": THREAD, "turn": { "id": TURN, "status": "interrupted" } })),
+                ],
+                "turn/start" => match script {
+                    Script::CloseBeforeAck => return,
+                    Script::StreamAndComplete => vec![
+                        json!({ "id": id, "result": { "turn": { "id": TURN } } }),
+                        event("item/agentMessage/delta", json!({ "threadId": "other", "turnId": "x", "delta": "ignored" })),
+                        event("item/agentMessage/delta", json!({ "threadId": THREAD, "turnId": TURN, "delta": "Hel" })),
+                        event("item/agentMessage/delta", json!({ "threadId": THREAD, "turnId": TURN, "delta": "lo" })),
+                        event("turn/completed", json!({ "threadId": THREAD, "turn": { "id": TURN, "status": "completed" } })),
+                    ],
+                    Script::StartMcpServer => vec![
+                        json!({ "id": id, "result": { "turn": { "id": TURN } } }),
+                        event("mcpServer/startupStatus/updated", json!({ "threadId": THREAD, "name": "notes", "status": "starting" })),
+                    ],
+                    Script::AskForApproval => vec![
+                        json!({ "id": id, "result": { "turn": { "id": TURN } } }),
+                        json!({ "id": 900, "method": "item/commandExecution/requestApproval", "params": { "threadId": THREAD } }),
+                    ],
+                },
+                _ => vec![],
+            };
+            for reply in replies {
+                let mut line = reply.to_string();
+                line.push('\n');
+                if server_write.write_all(line.as_bytes()).await.is_err() {
+                    return;
+                }
+            }
+        }
+    });
+
+    (RpcClient::new(BufReader::new(client_read), client_write), Fake { received })
+}
+
+async fn connected(script: Script) -> (Connection, Fake) {
+    let (rpc, fake) = spawn_fake(script, true);
+    let connection = Connection::handshake(rpc, PathBuf::from("/tmp/workspace"), None).await.unwrap();
+    (connection, fake)
+}
+
+#[tokio::test]
+async fn streams_only_this_threads_deltas_and_completes() {
+    let (connection, fake) = connected(Script::StreamAndComplete).await;
+    let thread = connection.ensure_thread(None).await.unwrap();
+    let mut reply = String::new();
+    let outcome = connection
+        .run_turn(&thread, "hi", "message-7", |delta| reply.push_str(delta), &CancellationToken::new())
+        .await;
+
+    assert_eq!(outcome, Ok(ProviderOutcome::Completed));
+    assert_eq!(reply, "Hello");
+    assert_eq!(fake.request("turn/start").await["params"]["clientUserMessageId"], "message-7");
+}
+
+#[tokio::test]
+async fn threads_start_locked_down_with_every_configured_mcp_server_disabled() {
+    let (connection, fake) = connected(Script::StreamAndComplete).await;
+    connection.ensure_thread(None).await.unwrap();
+
+    let params = &fake.request("thread/start").await["params"];
+    assert_eq!(params["sandbox"], "read-only");
+    assert_eq!(params["approvalPolicy"], "never");
+    assert_eq!(params["config"], json!({ "mcp_servers.notes.enabled": false, "mcp_servers.db.enabled": false }));
+}
+
+#[tokio::test]
+async fn known_thread_is_resumed_once_per_connection() {
+    let (connection, fake) = connected(Script::StreamAndComplete).await;
+    connection.ensure_thread(Some(THREAD)).await.unwrap();
+    connection.ensure_thread(Some(THREAD)).await.unwrap();
+
+    let resumes = fake.methods().await.iter().filter(|m| *m == "thread/resume").count();
+    assert_eq!(resumes, 1);
+    assert_eq!(fake.request("thread/resume").await["params"]["threadId"], THREAD);
+}
+
+#[tokio::test]
+async fn connection_lost_before_ack_is_delivery_unknown() {
+    let (connection, _fake) = connected(Script::CloseBeforeAck).await;
+    let outcome = connection.run_turn(THREAD, "hi", "m", |_| {}, &CancellationToken::new()).await;
+    assert!(matches!(outcome, Err(ProviderError::DeliveryUnknown(_))));
+}
+
+#[tokio::test]
+async fn mcp_activity_interrupts_and_fails_the_turn() {
+    let (connection, fake) = connected(Script::StartMcpServer).await;
+    let outcome = connection.run_turn(THREAD, "hi", "m", |_| {}, &CancellationToken::new()).await;
+
+    assert!(matches!(outcome, Err(ProviderError::Failed(message)) if message.contains("disabled capability")));
+    assert!(fake.methods().await.contains(&"turn/interrupt".to_owned()));
+}
+
+#[tokio::test]
+async fn approval_requests_are_declined() {
+    let (connection, fake) = connected(Script::AskForApproval).await;
+    let cancel = CancellationToken::new();
+    cancel.cancel();
+    let outcome = connection.run_turn(THREAD, "hi", "m", |_| {}, &cancel).await;
+
+    assert_eq!(outcome, Ok(ProviderOutcome::Canceled));
+    let replies = fake.received.lock().await.clone();
+    let decline = replies.iter().find(|m| m["id"] == 900).expect("approval request was answered");
+    assert!(decline.get("error").is_some());
+}
+
+#[tokio::test]
+async fn signed_out_account_is_reported() {
+    let (rpc, _fake) = spawn_fake(Script::StreamAndComplete, false);
+    let error = Connection::handshake(rpc, PathBuf::from("/tmp/workspace"), None).await.err();
+    assert!(matches!(error, Some(ProviderError::Failed(message)) if message.contains("signed out")));
+}
+
+/// Live smoke test against the installed Codex and the signed-in account: `cargo test -- --ignored live_codex`.
+#[tokio::test]
+#[ignore = "needs a signed-in Codex CLI and network"]
+async fn live_codex_text_turn_and_resume() {
+    let workspace = std::env::temp_dir().join("copilot-live-codex");
+    let connection = connect(workspace.clone()).await.unwrap();
+    let thread = connection.ensure_thread(None).await.unwrap();
+    let outcome = connection
+        .run_turn(&thread, "Remember the synthetic word QUARTZ-LYNX-12. Reply only OK.", "live-1", |_| {}, &CancellationToken::new())
+        .await;
+    assert_eq!(outcome, Ok(ProviderOutcome::Completed));
+    drop(connection);
+
+    let resumed = connect(workspace).await.unwrap();
+    resumed.ensure_thread(Some(&thread)).await.unwrap();
+    let mut reply = String::new();
+    let outcome = resumed
+        .run_turn(&thread, "What was the synthetic word? Reply with it only.", "live-2", |d| reply.push_str(d), &CancellationToken::new())
+        .await;
+    assert_eq!(outcome, Ok(ProviderOutcome::Completed));
+    assert!(reply.contains("QUARTZ-LYNX-12"), "reply was {reply:?}");
+    println!("LIVE_THREAD_ID {thread}");
+}

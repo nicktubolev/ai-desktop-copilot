@@ -1,0 +1,96 @@
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type, sqlx::Type)]
+#[serde(rename_all = "camelCase")]
+#[sqlx(type_name = "TEXT", rename_all = "snake_case")]
+pub enum ProviderKind {
+    Fixture,
+    Codex,
+}
+
+impl ProviderKind {
+    /// Offered in the UI in this order; the first is the default.
+    pub const ALL: [Self; 2] = [Self::Codex, Self::Fixture];
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type, sqlx::Type)]
+#[serde(rename_all = "camelCase")]
+#[sqlx(type_name = "TEXT", rename_all = "snake_case")]
+pub enum Role {
+    User,
+    Assistant,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type, sqlx::Type)]
+#[serde(rename_all = "camelCase")]
+#[sqlx(type_name = "TEXT", rename_all = "snake_case")]
+pub enum TurnState {
+    Pending,
+    Streaming,
+    Completed,
+    Canceled,
+    Failed,
+    UnknownDelivery,
+}
+
+impl TurnState {
+    pub fn is_terminal(self) -> bool {
+        !matches!(self, Self::Pending | Self::Streaming)
+    }
+}
+
+#[derive(Debug, Clone, Serialize, specta::Type, sqlx::FromRow)]
+#[serde(rename_all = "camelCase")]
+pub struct Conversation {
+    pub id: String,
+    pub title: String,
+    pub provider: ProviderKind,
+    pub created_at: i64,
+    pub updated_at: i64,
+}
+
+#[derive(Debug, Clone, Serialize, specta::Type, sqlx::FromRow)]
+#[serde(rename_all = "camelCase")]
+pub struct Message {
+    pub id: String,
+    pub conversation_id: String,
+    pub role: Role,
+    pub content: String,
+    pub created_at: i64,
+}
+
+#[derive(Debug, Clone, Serialize, specta::Type, sqlx::FromRow)]
+#[serde(rename_all = "camelCase")]
+pub struct TurnAttempt {
+    pub id: String,
+    pub conversation_id: String,
+    pub user_message_id: String,
+    pub assistant_message_id: Option<String>,
+    pub provider: ProviderKind,
+    pub state: TurnState,
+    pub error: Option<String>,
+    pub created_at: i64,
+    pub updated_at: i64,
+}
+
+#[derive(Debug, Clone, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ConversationDetail {
+    pub conversation: Conversation,
+    pub messages: Vec<Message>,
+    pub attempts: Vec<TurnAttempt>,
+}
+
+#[derive(Debug, Clone, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase", rename_all_fields = "camelCase", tag = "type")]
+pub enum TurnEvent {
+    Delta { text: String },
+    Finished { attempt: TurnAttempt, assistant_message: Option<Message> },
+}
+
+#[derive(Debug, Clone, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct SubmittedTurn {
+    pub attempt: TurnAttempt,
+    pub user_message: Message,
+}

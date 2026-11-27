@@ -1,0 +1,277 @@
+//! Codex App Server adapter. Protocol details stay in this module; see PROGRESS.md Phase 0.1/0.2 for the evidence.
+use std::{
+    collections::HashSet,
+    path::{Path, PathBuf},
+    process::Stdio,
+    sync::Arc,
+};
+
+use serde_json::{json, Map, Value};
+use tokio::{
+    io::BufReader,
+    process::{Child, Command},
+    sync::{broadcast::error::RecvError, Mutex},
+};
+use tokio_util::sync::CancellationToken;
+
+use super::{
+    rpc::{self, RpcClient, RpcError},
+    ProviderError, ProviderOutcome,
+};
+
+/// Lockdown flags were verified against this release line only; other versions are refused until re-probed.
+const VERIFIED_VERSION_PREFIX: &str = "codex-cli 0.169.";
+
+const DISABLED_FEATURES: &[&str] = &[
+    "shell_tool",
+    "unified_exec",
+    "apps",
+    "plugins",
+    "hooks",
+    "computer_use",
+    "browser_use",
+    "in_app_browser",
+    "goals",
+    "skill_search",
+    "tool_suggest",
+    "sleep_tool",
+    "code_mode_host",
+    "multi_agent",
+    "image_generation",
+    "view_image",
+];
+
+const BINARY_CANDIDATES: &[&str] = &["/opt/homebrew/bin/codex", "/usr/local/bin/codex"];
+
+const DEVELOPER_INSTRUCTIONS: &str =
+    "You are a desktop Q&A assistant. Answer concisely from the conversation and attached content. You have no tools.";
+
+/// Item types a locked-down turn may produce; anything else means a tool ran.
+const ALLOWED_ITEM_TYPES: &[&str] = &["userMessage", "agentMessage", "reasoning"];
+
+/// Notifications that only appear when a tool surface is active.
+const LOCKDOWN_VIOLATIONS: &[&str] = &["mcpServer/startupStatus/updated", "hook/started"];
+
+pub struct Connection {
+    rpc: RpcClient,
+    mcp_overrides: Value,
+    workspace: PathBuf,
+    loaded_threads: Mutex<HashSet<String>>,
+    _child: Option<Child>,
+}
+
+impl Connection {
+    /// Runs the initialize handshake and collects what the lockdown needs. `child` is kept alive with the connection.
+    pub async fn handshake(rpc: RpcClient, workspace: PathBuf, child: Option<Child>) -> Result<Self, ProviderError> {
+        let client_info = json!({
+            "clientInfo": { "name": "ai_desktop_copilot", "title": "AI Desktop Copilot", "version": env!("CARGO_PKG_VERSION") }
+        });
+        rpc.request("initialize", client_info).await.map_err(startup_error)?;
+        rpc.notify("initialized").await;
+
+        let account = rpc.request("account/read", json!({})).await.map_err(startup_error)?;
+        if account.get("account").is_none_or(Value::is_null) {
+            return Err(ProviderError::Failed("Codex is signed out. Run `codex login` in a terminal, then retry.".into()));
+        }
+
+        let config = rpc.request("config/read", json!({})).await.map_err(startup_error)?;
+        let mcp_overrides: Map<String, Value> = config
+            .pointer("/config/mcp_servers")
+            .and_then(Value::as_object)
+            .map(|servers| servers.keys().map(|name| (format!("mcp_servers.{name}.enabled"), Value::Bool(false))).collect())
+            .unwrap_or_default();
+
+        Ok(Self { rpc, mcp_overrides: Value::Object(mcp_overrides), workspace, loaded_threads: Mutex::default(), _child: child })
+    }
+
+    fn thread_params(&self) -> Value {
+        json!({
+            "cwd": self.workspace,
+            "sandbox": "read-only",
+            "approvalPolicy": "never",
+            "developerInstructions": DEVELOPER_INSTRUCTIONS,
+            "config": self.mcp_overrides,
+        })
+    }
+
+    pub async fn ensure_thread(&self, existing: Option<&str>) -> Result<String, ProviderError> {
+        let mut params = self.thread_params();
+        let thread_id = match existing {
+            Some(id) if self.loaded_threads.lock().await.contains(id) => return Ok(id.to_owned()),
+            Some(id) => {
+                params["threadId"] = json!(id);
+                params["excludeTurns"] = json!(true);
+                self.rpc.request("thread/resume", params).await.map_err(startup_error)?;
+                id.to_owned()
+            }
+            None => {
+                let started = self.rpc.request("thread/start", params).await.map_err(startup_error)?;
+                started
+                    .pointer("/thread/id")
+                    .and_then(Value::as_str)
+                    .ok_or_else(|| ProviderError::Failed("thread/start returned no thread id".into()))?
+                    .to_owned()
+            }
+        };
+        self.loaded_threads.lock().await.insert(thread_id.clone());
+        Ok(thread_id)
+    }
+
+    pub async fn run_turn(
+        &self,
+        thread_id: &str,
+        prompt: &str,
+        client_message_id: &str,
+        mut on_delta: impl FnMut(&str),
+        cancel: &CancellationToken,
+    ) -> Result<ProviderOutcome, ProviderError> {
+        let mut events = self.rpc.subscribe();
+        let params = json!({
+            "threadId": thread_id,
+            "input": [{ "type": "text", "text": prompt }],
+            "clientUserMessageId": client_message_id,
+        });
+        let turn_id = match self.rpc.request("turn/start", params).await {
+            Ok(started) => started.pointer("/turn/id").and_then(Value::as_str).unwrap_or_default().to_owned(),
+            Err(RpcError::Closed) => return Err(ProviderError::DeliveryUnknown("Codex exited while the message was being sent".into())),
+            Err(RpcError::Server(message)) => return Err(ProviderError::Failed(message)),
+        };
+
+        let mut interrupted = false;
+        loop {
+            let notification = tokio::select! {
+                () = cancel.cancelled(), if !interrupted => {
+                    interrupted = true;
+                    self.interrupt(thread_id, &turn_id).await;
+                    continue;
+                }
+                received = events.recv() => match received {
+                    Ok(notification) => notification,
+                    Err(RecvError::Lagged(_)) => return Err(ProviderError::Failed("missed Codex events; the reply may be incomplete".into())),
+                    Err(RecvError::Closed) => return Err(ProviderError::Failed("Codex connection closed during the turn".into())),
+                },
+            };
+            if notification.method == rpc::CLOSED {
+                return Err(ProviderError::Failed("Codex exited during the turn".into()));
+            }
+            let params = &notification.params;
+            if params.get("threadId").and_then(Value::as_str) != Some(thread_id) {
+                continue;
+            }
+            if let Some(violation) = lockdown_violation(&notification.method, params) {
+                self.interrupt(thread_id, &turn_id).await;
+                return Err(ProviderError::Failed(format!("Stopped: Codex tried to use a disabled capability ({violation})")));
+            }
+            match notification.method.as_str() {
+                "item/agentMessage/delta" => {
+                    if let Some(delta) = params.get("delta").and_then(Value::as_str) {
+                        on_delta(delta);
+                    }
+                }
+                "turn/completed" if params.pointer("/turn/id").and_then(Value::as_str) == Some(turn_id.as_str()) => {
+                    return match params.pointer("/turn/status").and_then(Value::as_str) {
+                        Some("completed") => Ok(ProviderOutcome::Completed),
+                        Some("interrupted") => Ok(ProviderOutcome::Canceled),
+                        _ => Err(ProviderError::Failed(
+                            params.pointer("/turn/error/message").and_then(Value::as_str).unwrap_or("Codex turn failed").to_owned(),
+                        )),
+                    };
+                }
+                _ => {}
+            }
+        }
+    }
+
+    async fn interrupt(&self, thread_id: &str, turn_id: &str) {
+        // Best effort: if this fails, turn/completed or the closed connection still ends the loop.
+        let _ = self.rpc.request("turn/interrupt", json!({ "threadId": thread_id, "turnId": turn_id })).await;
+    }
+
+    pub fn is_open(&self) -> bool {
+        self.rpc.is_open()
+    }
+}
+
+fn lockdown_violation(method: &str, params: &Value) -> Option<String> {
+    if LOCKDOWN_VIOLATIONS.contains(&method) {
+        return Some(method.to_owned());
+    }
+    if method == "item/started" {
+        let item_type = params.pointer("/item/type").and_then(Value::as_str).unwrap_or("unknown");
+        if !ALLOWED_ITEM_TYPES.contains(&item_type) {
+            return Some(format!("item {item_type}"));
+        }
+    }
+    None
+}
+
+fn startup_error(error: RpcError) -> ProviderError {
+    match error {
+        RpcError::Server(message) => ProviderError::Failed(message),
+        RpcError::Closed => ProviderError::Failed("Codex exited during startup".into()),
+    }
+}
+
+fn find_binary() -> Option<&'static Path> {
+    BINARY_CANDIDATES.iter().map(Path::new).find(|path| path.exists())
+}
+
+/// Starts a locked-down `codex app-server` after checking the installed version.
+pub async fn connect(workspace: PathBuf) -> Result<Connection, ProviderError> {
+    let binary = find_binary().ok_or_else(|| ProviderError::Failed("Codex CLI not found. Install it, then retry.".into()))?;
+    let version = Command::new(binary)
+        .arg("--version")
+        .output()
+        .await
+        .map_err(|e| ProviderError::Failed(format!("could not run Codex: {e}")))?;
+    let version = String::from_utf8_lossy(&version.stdout).trim().to_owned();
+    if !version.starts_with(VERIFIED_VERSION_PREFIX) {
+        return Err(ProviderError::Failed(format!(
+            "Codex version `{version}` is not verified for this app's tool lockdown"
+        )));
+    }
+
+    std::fs::create_dir_all(&workspace).map_err(|e| ProviderError::Failed(format!("workspace: {e}")))?;
+    let mut command = Command::new(binary);
+    command.arg("app-server");
+    for feature in DISABLED_FEATURES {
+        command.args(["--disable", feature]);
+    }
+    command
+        .args(["-c", "web_search=\"disabled\""])
+        .current_dir(&workspace)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .kill_on_drop(true);
+    let mut child = command.spawn().map_err(|e| ProviderError::Failed(format!("could not start Codex: {e}")))?;
+    let (Some(stdin), Some(stdout)) = (child.stdin.take(), child.stdout.take()) else {
+        return Err(ProviderError::Failed("Codex stdio unavailable".into()));
+    };
+    Connection::handshake(RpcClient::new(BufReader::new(stdout), stdin), workspace, Some(child)).await
+}
+
+/// Keeps one app-server process and replaces it after it exits.
+pub struct CodexProvider {
+    workspace: PathBuf,
+    connection: Mutex<Option<Arc<Connection>>>,
+}
+
+impl CodexProvider {
+    pub fn new(workspace: PathBuf) -> Self {
+        Self { workspace, connection: Mutex::default() }
+    }
+
+    pub async fn connection(&self) -> Result<Arc<Connection>, ProviderError> {
+        let mut slot = self.connection.lock().await;
+        if let Some(connection) = slot.as_ref().filter(|c| c.is_open()) {
+            return Ok(connection.clone());
+        }
+        let connection = Arc::new(connect(self.workspace.clone()).await?);
+        *slot = Some(connection.clone());
+        Ok(connection)
+    }
+}
+
+#[cfg(test)]
+mod tests;

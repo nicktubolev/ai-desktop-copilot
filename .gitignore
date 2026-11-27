@@ -1,0 +1,13 @@
+node_modules/
+dist/
+target/
+.build/
+.DS_Store
+
+# Large or captured probe artifacts
+probes/whisper/models/
+probes/*/out/
+probes/native/src-tauri/gen/
+
+# Starter archive duplicates the root docs
+ai-desktop-copilot-starter.zip

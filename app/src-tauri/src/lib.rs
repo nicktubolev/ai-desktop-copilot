@@ -1,0 +1,59 @@
+mod commands;
+mod error;
+mod model;
+mod provider;
+mod shortcuts;
+mod store;
+mod turns;
+
+#[cfg(test)]
+mod tests;
+
+use tauri::Manager;
+use tauri_specta::{collect_commands, collect_events, Builder};
+
+fn specta_builder() -> Builder<tauri::Wry> {
+    Builder::<tauri::Wry>::new()
+        .commands(collect_commands![
+            commands::list_conversations,
+            commands::create_conversation,
+            commands::get_conversation,
+            commands::submit_turn,
+            commands::cancel_turn,
+            shortcuts::shortcut_status,
+        ])
+        .events(collect_events![shortcuts::ShortcutTriggered])
+        // Timestamps are epoch milliseconds, far below 2^53.
+        .dangerously_cast_bigints_to_number()
+        .disable_serde_phases()
+        .constant("PROVIDER_KINDS", model::ProviderKind::ALL)
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    let builder = specta_builder();
+
+    tauri::Builder::default()
+        .plugin(tauri_plugin_global_shortcut::Builder::new().build())
+        .plugin(tauri_plugin_window_state::Builder::new().build())
+        .manage(shortcuts::ShortcutRegistry::default())
+        .invoke_handler(builder.invoke_handler())
+        .setup(move |app| {
+            builder.mount_events(app);
+            shortcuts::register_defaults(app.handle());
+            let data_dir = app.path().app_data_dir()?;
+            std::fs::create_dir_all(&data_dir)?;
+            let store = tauri::async_runtime::block_on(store::Store::open(&data_dir.join("copilot.db")))?;
+            app.manage(turns::Turns::new(store, provider::Providers::new(data_dir.join("codex-workspace"))));
+            Ok(())
+        })
+        .build(tauri::generate_context!())
+        .expect("error while building tauri application")
+        .run(|app, event| {
+            // Clicking the Dock icon always recovers a hidden window.
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Reopen { .. } = event {
+                shortcuts::show_main_window(app);
+            }
+        });
+}

@@ -1,0 +1,118 @@
+use std::{collections::HashMap, sync::Arc};
+
+use tokio::sync::Mutex;
+use tokio_util::sync::CancellationToken;
+
+use crate::{
+    error::{AppError, AppResult},
+    model::{Message, SubmittedTurn, TurnAttempt, TurnEvent, TurnState},
+    provider::{ProviderError, ProviderOutcome, Providers, TurnInput},
+    store::Store,
+};
+
+struct ActiveTurn {
+    conversation_id: String,
+    cancel: CancellationToken,
+}
+
+#[derive(Clone)]
+pub struct Turns {
+    store: Store,
+    providers: Arc<Providers>,
+    active: Arc<Mutex<HashMap<String, ActiveTurn>>>,
+}
+
+impl Turns {
+    pub fn new(store: Store, providers: Providers) -> Self {
+        Self { store, providers: Arc::new(providers), active: Arc::default() }
+    }
+
+    pub fn store(&self) -> &Store {
+        &self.store
+    }
+
+    /// Persists the turn, then streams it in the background; `emit` receives deltas and one final `Finished`.
+    pub async fn submit(
+        &self,
+        conversation_id: &str,
+        text: &str,
+        emit: impl Fn(TurnEvent) + Send + Sync + 'static,
+    ) -> AppResult<SubmittedTurn> {
+        let text = text.trim();
+        if text.is_empty() {
+            return Err(AppError::InvalidInput("message is empty".into()));
+        }
+        let mut active = self.active.lock().await;
+        let busy = active.values().any(|turn| turn.conversation_id == conversation_id);
+        if busy {
+            return Err(AppError::InvalidInput("a turn is already running in this conversation".into()));
+        }
+        let (user_message, attempt) = self.store.begin_turn(conversation_id, text).await?;
+        let cancel = CancellationToken::new();
+        active.insert(attempt.id.clone(), ActiveTurn { conversation_id: conversation_id.to_owned(), cancel: cancel.clone() });
+        drop(active);
+
+        let this = self.clone();
+        let (turn_attempt, turn_message) = (attempt.clone(), user_message.clone());
+        tokio::spawn(async move {
+            let finished = this.stream(&turn_attempt, &turn_message, &cancel, &emit).await;
+            this.active.lock().await.remove(&turn_attempt.id);
+            match finished {
+                Ok(event) => emit(event),
+                Err(error) => eprintln!("turn {} could not be finalized: {error}", turn_attempt.id),
+            }
+        });
+        Ok(SubmittedTurn { attempt, user_message })
+    }
+
+    async fn stream(
+        &self,
+        attempt: &TurnAttempt,
+        user_message: &Message,
+        cancel: &CancellationToken,
+        emit: &(impl Fn(TurnEvent) + Send + Sync),
+    ) -> AppResult<TurnEvent> {
+        self.store.set_turn_state(&attempt.id, TurnState::Streaming).await?;
+        let mut reply = String::new();
+        let outcome = self.run_provider(attempt, user_message, cancel, |delta| {
+            reply.push_str(delta);
+            emit(TurnEvent::Delta { text: delta.to_owned() });
+        });
+        let (state, error) = match outcome.await {
+            Ok(ProviderOutcome::Completed) => (TurnState::Completed, None),
+            Ok(ProviderOutcome::Canceled) => (TurnState::Canceled, None),
+            Err(ProviderError::Failed(error)) => (TurnState::Failed, Some(error)),
+            Err(ProviderError::DeliveryUnknown(error)) => (TurnState::UnknownDelivery, Some(error)),
+        };
+        let (attempt, assistant_message) = self.store.finish_turn(&attempt.id, state, &reply, error.as_deref()).await?;
+        Ok(TurnEvent::Finished { attempt, assistant_message })
+    }
+
+    async fn run_provider(
+        &self,
+        attempt: &TurnAttempt,
+        user_message: &Message,
+        cancel: &CancellationToken,
+        on_delta: impl FnMut(&str),
+    ) -> Result<ProviderOutcome, ProviderError> {
+        let stored = |error: AppError| ProviderError::Failed(error.to_string());
+        let existing = self.store.provider_session(&attempt.conversation_id, attempt.provider).await.map_err(stored)?;
+        let session = self.providers.ensure_session(attempt.provider, existing.as_deref()).await?;
+        if let Some(session) = session.as_deref().filter(|s| existing.as_deref() != Some(*s)) {
+            self.store.bind_provider_session(&attempt.conversation_id, attempt.provider, session).await.map_err(stored)?;
+        }
+        let input = TurnInput { prompt: &user_message.content, client_message_id: &user_message.id };
+        self.providers.run_turn(attempt.provider, session.as_deref(), input, on_delta, cancel).await
+    }
+
+    /// Returns false when the turn already finished.
+    pub async fn cancel(&self, attempt_id: &str) -> bool {
+        match self.active.lock().await.get(attempt_id) {
+            Some(turn) => {
+                turn.cancel.cancel();
+                true
+            }
+            None => false,
+        }
+    }
+}
