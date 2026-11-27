@@ -144,6 +144,42 @@ impl Store {
         Ok(attachment)
     }
 
+    /// Deletes the conversation and everything that cascades from it; returns the attachment files it owned.
+    pub async fn delete_conversation(&self, conversation_id: &str) -> AppResult<Vec<String>> {
+        let mut tx = self.pool.begin().await?;
+        let paths: Vec<String> = sqlx::query_scalar("SELECT path FROM attachments WHERE conversation_id = ?")
+            .bind(conversation_id)
+            .fetch_all(&mut *tx)
+            .await?;
+        let deleted = sqlx::query("DELETE FROM conversations WHERE id = ?").bind(conversation_id).execute(&mut *tx).await?.rows_affected();
+        if deleted == 0 {
+            return Err(AppError::NotFound(format!("conversation {conversation_id}")));
+        }
+        tx.commit().await?;
+        Ok(paths)
+    }
+
+    /// Removes an unsent draft attachment; returns its file.
+    pub async fn discard_draft(&self, attachment_id: &str) -> AppResult<String> {
+        sqlx::query_scalar("DELETE FROM attachments WHERE id = ? AND message_id IS NULL RETURNING path")
+            .bind(attachment_id)
+            .fetch_optional(&self.pool)
+            .await?
+            .ok_or_else(|| AppError::InvalidInput(format!("attachment {attachment_id} is not an unsent draft")))
+    }
+
+    /// Removes drafts created before `cutoff_ms` that were never sent; returns their files.
+    pub async fn discard_stale_drafts(&self, cutoff_ms: i64) -> AppResult<Vec<String>> {
+        Ok(sqlx::query_scalar("DELETE FROM attachments WHERE message_id IS NULL AND created_at < ? RETURNING path")
+            .bind(cutoff_ms)
+            .fetch_all(&self.pool)
+            .await?)
+    }
+
+    pub async fn attachment_paths(&self) -> AppResult<Vec<String>> {
+        Ok(sqlx::query_scalar("SELECT path FROM attachments").fetch_all(&self.pool).await?)
+    }
+
     pub async fn message_attachments(&self, message_id: &str) -> AppResult<Vec<Attachment>> {
         Ok(sqlx::query_as("SELECT * FROM attachments WHERE message_id = ? ORDER BY created_at, id")
             .bind(message_id)

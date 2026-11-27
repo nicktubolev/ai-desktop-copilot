@@ -200,6 +200,15 @@ Probe: Tauri 2 app bundle (`CopilotProbe.app`, 4 MB) linking a Swift static libr
 - Checks run: `cargo test` 30 passed, including fixture tests that a fake `.env` secret, a `.pem`, a git-ignored file, `node_modules` and a symlink escape never reach the context, that retrieval leaves files unchanged, and that a project turn records its references while storing only the typed text.
 - Not yet: Git metadata, FTS5 index, per-project extra exclusions, document attachments and profiles (FR-10).
 
+## Phase 4 slice 1 — local deletion and cleanup (2026-11-27)
+
+- Each conversation row has a delete action with an inline confirmation that says the provider keeps its own session copy. Deletion is refused while a reply is streaming, removes the conversation and everything cascading from it (messages, attempts, bindings, attachments), then deletes only those attachment files that resolve inside the app's `attachments` folder.
+- Unsent draft screenshots can be discarded from the composer.
+- At startup, drafts unsent for 24 hours are discarded and any file in `attachments` that no row references is deleted.
+- The window capability shrank from `core:default` to `core:event:default` plus `dialog:allow-open`. Tauri exempts channel streaming from the ACL. Runtime confirmation is part of the hand test pass.
+- Logs (`eprintln`) carry ids and error text only, never prompts, transcripts or captured content.
+- Checks run: `cargo test` 33 passed (deletion refused mid-turn, rows gone, a referenced file outside the app folder survives, orphan sweep keeps recent drafts, stale drafts discarded while sent attachments stay); typecheck and Vitest clean.
+
 ## Assessment of the requirements
 
 The spec is careful about authorization, data boundaries and delivery semantics, and those parts hold up. Changes proposed (applied to SPEC/PLAN where marked):
@@ -225,4 +234,4 @@ The spec is careful about authorization, data boundaries and delivery semantics,
 
 ## Next handoff
 
-Remaining Phase 0: 0.4 window behaviors and Both mode; 0.5 cancellation, cleanup, VAD gate and `whisper-rs` with Metal; Claude delivery dedupe. These fold into later Phase 1/2 work. Next: hand test pass across Phases 1–2 (needs a stable signing identity so permissions survive rebuilds), then FR-10 (document attachments, FTS5, profiles) and FR-11 (deletion, orphan cleanup, narrowed capabilities). Record each result with date, environment, steps, outcome, evidence and decision. Use **Not yet performed**, **In progress**, **Verified**, **Failed**, or **Blocked**. Keep secrets and captured content out of this file.
+Remaining Phase 0: 0.4 window behaviors and Both mode; 0.5 cancellation, cleanup, VAD gate and `whisper-rs` with Metal; Claude delivery dedupe. These fold into later Phase 1/2 work. Next: hand test pass across Phases 1–2 (needs a stable signing identity so permissions survive rebuilds), then FR-10 (document attachments, FTS5, profiles). FR-11 deletion and cleanup are done; permission recovery is part of the hand test pass. Record each result with date, environment, steps, outcome, evidence and decision. Use **Not yet performed**, **In progress**, **Verified**, **Failed**, or **Blocked**. Keep secrets and captured content out of this file.

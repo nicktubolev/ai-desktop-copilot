@@ -208,3 +208,71 @@ async fn project_turns_record_which_files_were_sent() {
     assert_eq!(stored.messages[0].content, "where do we charge an invoice?");
     std::fs::remove_dir_all(root).ok();
 }
+
+fn temp_dir(name: &str) -> std::path::PathBuf {
+    let dir = std::env::temp_dir().join(format!("{name}-{}", uuid::Uuid::now_v7()));
+    std::fs::create_dir_all(&dir).unwrap();
+    dir.canonicalize().unwrap()
+}
+
+fn touch(path: &std::path::Path) -> String {
+    std::fs::write(path, b"png").unwrap();
+    path.to_string_lossy().into_owned()
+}
+
+#[tokio::test]
+async fn deleting_a_conversation_removes_its_rows_and_only_app_owned_files() {
+    let turns = Turns::new(memory_store().await, Providers::new(std::env::temp_dir()));
+    let (dir, outside) = (temp_dir("attachments"), temp_dir("outside"));
+    let conversation = turns.store().create_conversation(ProviderKind::Fixture, None).await.unwrap();
+    let owned = touch(&dir.join("owned.png"));
+    let foreign = touch(&outside.join("foreign.png"));
+    for path in [&owned, &foreign] {
+        turns.store().add_attachment(&conversation.id, crate::model::AttachmentKind::Screenshot, path, 1, 1).await.unwrap();
+    }
+    let (_, rx) = submit(&turns, &conversation.id, "hello").await;
+    let refused = turns.delete_conversation(&conversation.id).await;
+    assert!(refused.is_err(), "deletion must wait for the running reply");
+    finished(rx).await;
+
+    let paths = turns.delete_conversation(&conversation.id).await.unwrap();
+    crate::storage::remove_owned(&dir, &paths);
+
+    assert!(turns.store().conversation(&conversation.id).await.is_err());
+    assert!(turns.store().attachment_paths().await.unwrap().is_empty());
+    assert!(!std::path::Path::new(&owned).exists());
+    assert!(std::path::Path::new(&foreign).exists());
+    std::fs::remove_dir_all(dir).ok();
+    std::fs::remove_dir_all(outside).ok();
+}
+
+#[tokio::test]
+async fn sweep_deletes_unreferenced_files_and_keeps_referenced_ones() {
+    let store = memory_store().await;
+    let dir = temp_dir("attachments");
+    let conversation = store.create_conversation(ProviderKind::Fixture, None).await.unwrap();
+    let draft = touch(&dir.join("draft.png"));
+    store.add_attachment(&conversation.id, crate::model::AttachmentKind::Screenshot, &draft, 1, 1).await.unwrap();
+    let orphan = touch(&dir.join("orphan.png"));
+
+    crate::storage::sweep(&store, &dir).await.unwrap();
+
+    assert!(std::path::Path::new(&draft).exists(), "a recent draft is still in use");
+    assert!(!std::path::Path::new(&orphan).exists());
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[tokio::test]
+async fn stale_drafts_are_discarded_but_sent_attachments_stay() {
+    let store = memory_store().await;
+    let conversation = store.create_conversation(ProviderKind::Fixture, None).await.unwrap();
+    let add = |path: &'static str| store.add_attachment(&conversation.id, crate::model::AttachmentKind::Screenshot, path, 1, 1);
+    let sent = add("/tmp/sent.png").await.unwrap();
+    add("/tmp/draft.png").await.unwrap();
+    store.begin_turn(&conversation.id, "look", &[sent.id]).await.unwrap();
+
+    let discarded = store.discard_stale_drafts(crate::store::now_ms() + 1).await.unwrap();
+
+    assert_eq!(discarded, ["/tmp/draft.png"]);
+    assert_eq!(store.attachment_paths().await.unwrap(), ["/tmp/sent.png"]);
+}

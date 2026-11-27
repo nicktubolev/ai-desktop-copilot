@@ -40,6 +40,9 @@ type ChatState = {
   load: () => Promise<void>;
   open: (conversationId: string) => Promise<void>;
   createConversation: () => Promise<void>;
+  /** Removes the local copy; the provider keeps its own session history. */
+  deleteConversation: (conversationId: string) => Promise<void>;
+  discardAttachment: (attachmentId: string) => Promise<void>;
   /** Sends to the open conversation unless a pinned `conversationId` is given. */
   submit: (text: string, attachmentIds?: string[], conversationId?: string) => Promise<boolean>;
   captureScreen: () => Promise<void>;
@@ -150,6 +153,24 @@ export const useChat = create<ChatState>()((set, get) => {
         const conversation = await commands.createConversation(get().provider, get().model);
         set({ conversations: [conversation, ...get().conversations] });
         await get().open(conversation.id);
+      }),
+
+    deleteConversation: (conversationId) =>
+      guarded(async () => {
+        await commands.deleteConversation(conversationId);
+        const conversations = get().conversations.filter((conversation) => conversation.id !== conversationId);
+        set({ conversations });
+        if (get().detail?.conversation.id !== conversationId) return;
+        set({ detail: null, draft: "" });
+        const next = conversations[0];
+        if (next) await get().open(next.id);
+      }),
+
+    discardAttachment: (attachmentId) =>
+      guarded(async () => {
+        const conversationId = get().detail?.conversation.id;
+        await commands.discardAttachment(attachmentId);
+        if (conversationId) await refresh(conversationId);
       }),
 
     submit: async (text, attachmentIds = [], pinnedConversationId) => {

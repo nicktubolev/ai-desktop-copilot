@@ -20,6 +20,9 @@ export const commands = {
 	listProjects: (options?: InvokeOptions) => __TAURI_INVOKE<Project[]>("list_projects", undefined, options),
 	removeProject: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("remove_project", { projectId }, options),
 	setConversationProject: (conversationId: string, projectId: string | null, options?: InvokeOptions) => __TAURI_INVOKE<Conversation>("set_conversation_project", { conversationId, projectId }, options),
+	/**  Deletes the local copy only; the provider keeps its own session history. */
+	deleteConversation: (conversationId: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("delete_conversation", { conversationId }, options),
+	discardAttachment: (attachmentId: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("discard_attachment", { attachmentId }, options),
 	/**  Captures the display under the pointer as an unsent draft attachment of `conversation_id`. */
 	captureScreen: (conversationId: string, options?: InvokeOptions) => __TAURI_INVOKE<Attachment>("capture_screen", { conversationId }, options),
 	startRecording: (conversationId: string, source: RecordingSource, options?: InvokeOptions) => __TAURI_INVOKE<null>("start_recording", { conversationId, source }, options),

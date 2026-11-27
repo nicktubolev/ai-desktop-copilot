@@ -1,5 +1,5 @@
 import { convertFileSrc } from "@tauri-apps/api/core";
-import { useEffect, useRef, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import {
@@ -9,6 +9,7 @@ import {
   RECORDING_SOURCES,
   TRANSCRIPTION_LANGUAGES,
   type Attachment,
+  type Conversation as ConversationSummary,
   type Message,
   type RecordingSource,
   type TranscriptionLanguage, type ProviderKind, type TurnAttempt, type TurnState } from "./bindings";
@@ -152,19 +153,56 @@ function Sidebar() {
       <SessionPicker />
       <nav className="flex-1 overflow-y-auto">
         {conversations.map((conversation) => (
-          <button
+          <ConversationRow
             key={conversation.id}
-            onClick={() => void open(conversation.id)}
-            className={`block w-full truncate px-3 py-2 text-left text-sm ${
-              conversation.id === activeId ? "bg-neutral-100 dark:bg-neutral-800" : ""
-            }`}
-          >
-            {conversation.title}
-          </button>
+            conversation={conversation}
+            active={conversation.id === activeId}
+            onOpen={() => void open(conversation.id)}
+          />
         ))}
       </nav>
       <SettingsPanel />
     </aside>
+  );
+}
+
+type ConversationRowProps = { conversation: ConversationSummary; active: boolean; onOpen: () => void };
+
+function ConversationRow({ conversation, active, onOpen }: ConversationRowProps) {
+  const deleteConversation = useChat((s) => s.deleteConversation);
+  const [confirming, setConfirming] = useState(false);
+  const keepsHistory = conversation.provider !== "fixture";
+
+  if (confirming) {
+    return (
+      <div className="bg-red-50 px-3 py-2 text-xs dark:bg-red-950">
+        <p>Delete “{conversation.title}” from this app?</p>
+        {keepsHistory && <p className="text-neutral-500">{providerLabel[conversation.provider]} keeps its own copy of the session.</p>}
+        <div className="mt-1 flex gap-2">
+          <button className="rounded bg-red-600 px-2 py-0.5 text-white" onClick={() => void deleteConversation(conversation.id)}>
+            Delete
+          </button>
+          <button className="rounded border px-2 py-0.5" onClick={() => setConfirming(false)}>
+            Keep
+          </button>
+        </div>
+      </div>
+    );
+  }
+  return (
+    <div className={`group flex items-center ${active ? "bg-neutral-100 dark:bg-neutral-800" : ""}`}>
+      <button onClick={onOpen} className="min-w-0 flex-1 truncate px-3 py-2 text-left text-sm">
+        {conversation.title}
+      </button>
+      <button
+        aria-label={`Delete ${conversation.title}`}
+        title="Delete conversation"
+        className="px-2 text-xs text-neutral-400 opacity-0 group-hover:opacity-100 hover:text-red-600"
+        onClick={() => setConfirming(true)}
+      >
+        ✕
+      </button>
+    </div>
   );
 }
 
@@ -444,16 +482,28 @@ function MessageView({ message, attempt, attachments }: MessageViewProps) {
   );
 }
 
-function Thumbnails({ attachments, align }: { attachments: Attachment[]; align: "start" | "end" }) {
+type ThumbnailsProps = { attachments: Attachment[]; align: "start" | "end"; onRemove?: (attachmentId: string) => void };
+
+function Thumbnails({ attachments, align, onRemove }: ThumbnailsProps) {
   return (
     <div className={`mb-1 flex gap-2 ${align === "end" ? "justify-end" : "justify-start"}`}>
       {attachments.map((attachment) => (
-        <img
-          key={attachment.id}
-          src={convertFileSrc(attachment.path)}
-          alt={`Screenshot ${attachment.width}×${attachment.height}`}
-          className="h-24 rounded-md border border-neutral-300 object-cover dark:border-neutral-700"
-        />
+        <div key={attachment.id} className="relative">
+          <img
+            src={convertFileSrc(attachment.path)}
+            alt={`Screenshot ${attachment.width}×${attachment.height}`}
+            className="h-24 rounded-md border border-neutral-300 object-cover dark:border-neutral-700"
+          />
+          {onRemove && (
+            <button
+              aria-label="Discard screenshot"
+              className="absolute top-1 right-1 rounded-full bg-black/60 px-1.5 text-xs text-white"
+              onClick={() => onRemove(attachment.id)}
+            >
+              ✕
+            </button>
+          )}
+        </div>
       ))}
     </div>
   );
@@ -483,6 +533,7 @@ function Composer() {
   const allAttachments = useChat((s) => s.detail?.attachments);
   const drafts = (allAttachments ?? []).filter((attachment) => attachment.messageId === null);
   const captureScreen = useChat((s) => s.captureScreen);
+  const discardAttachment = useChat((s) => s.discardAttachment);
   const streaming = useChat((s) => s.streaming);
   const submit = useChat((s) => s.submit);
   const cancel = useChat((s) => s.cancel);
@@ -504,7 +555,7 @@ function Composer() {
 
   return (
     <div className="border-t border-neutral-200 p-3 dark:border-neutral-800">
-      {drafts.length > 0 && <Thumbnails attachments={drafts} align="start" />}
+      {drafts.length > 0 && <Thumbnails attachments={drafts} align="start" onRemove={(id) => void discardAttachment(id)} />}
       <div className="flex gap-2">
       <button
         className="rounded-md border px-2 text-sm"

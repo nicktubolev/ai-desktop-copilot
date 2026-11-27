@@ -1,6 +1,6 @@
 use serde::Deserialize;
 use swift_rs::{swift, SRString};
-use tauri::{AppHandle, Manager, State};
+use tauri::{AppHandle, State};
 
 use crate::{
     error::{AppError, AppResult},
@@ -28,8 +28,7 @@ struct CaptureResult {
 pub async fn capture_screen(app: AppHandle, turns: State<'_, Turns>, conversation_id: String) -> AppResult<Attachment> {
     // Pins the destination before capturing, so a deleted conversation fails here rather than after the capture.
     turns.store().conversation(&conversation_id).await?;
-    let dir = app.path().app_data_dir().map_err(|e| AppError::Capture(e.to_string()))?.join("attachments");
-    std::fs::create_dir_all(&dir).map_err(|e| AppError::Capture(e.to_string()))?;
+    let dir = crate::storage::attachments_dir(&app)?;
     let path = dir.join(format!("{}.png", uuid::Uuid::now_v7()));
     let path_string = path.to_string_lossy().into_owned();
 

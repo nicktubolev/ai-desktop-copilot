@@ -133,6 +133,16 @@ impl Turns {
         self.providers.run_turn(attempt.provider, session.as_deref(), input, on_delta, cancel).await
     }
 
+    /// Refuses while a turn runs, so a streaming reply never lands in a deleted conversation. Returns the files it owned.
+    pub async fn delete_conversation(&self, conversation_id: &str) -> AppResult<Vec<String>> {
+        let active = self.active.lock().await;
+        let busy = active.values().any(|turn| turn.conversation_id == conversation_id);
+        if busy {
+            return Err(AppError::InvalidInput("stop the running reply before deleting this conversation".into()));
+        }
+        self.store.delete_conversation(conversation_id).await
+    }
+
     /// Returns false when the turn already finished.
     pub async fn cancel(&self, attempt_id: &str) -> bool {
         match self.active.lock().await.get(attempt_id) {

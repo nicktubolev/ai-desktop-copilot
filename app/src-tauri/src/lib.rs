@@ -8,6 +8,7 @@ mod recording;
 mod settings;
 mod shortcuts;
 mod speech;
+mod storage;
 mod store;
 mod turns;
 
@@ -32,6 +33,8 @@ fn specta_builder() -> Builder<tauri::Wry> {
             commands::list_projects,
             commands::remove_project,
             commands::set_conversation_project,
+            storage::delete_conversation,
+            storage::discard_attachment,
             capture::capture_screen,
             recording::start_recording,
             recording::stop_recording,
@@ -72,6 +75,9 @@ pub fn run() {
             let store = tauri::async_runtime::block_on(store::Store::open(&data_dir.join("copilot.db")))?;
             let saved = tauri::async_runtime::block_on(store.settings())?;
             settings::apply(app.handle(), &saved);
+            if let Err(error) = tauri::async_runtime::block_on(storage::sweep(&store, &storage::attachments_dir(app.handle())?)) {
+                eprintln!("attachment cleanup skipped: {error}");
+            }
             app.manage(turns::Turns::new(store, provider::Providers::new(data_dir.clone())));
             Ok(())
         })
