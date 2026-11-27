@@ -288,6 +288,14 @@ Probe: Tauri 2 app bundle (`CopilotProbe.app`, 4 MB) linking a Swift static libr
 - Empty toolbar areas drag the window, which adds the `core:window:allow-start-dragging` permission.
 - Checks run: typecheck, Vitest, and the signed bundle are clean. Not yet verified by hand: the look, dragging, and the traffic lights not overlapping controls.
 
+## Phase 4 slice 14 — UI polish and component kit (2026-11-27)
+
+- `App.tsx` was split into `Toolbar`, `Sidebar`, `Chat`, `Composer`, `Settings` and `Profiles`, sharing a small kit in `ui.tsx`: `IconButton`, `Pill`, `Select`, `Switch`, `Card`/`Row` (System Settings–style groups), `Kbd`, `Banner` and `TextAction`. Icons come from `lucide-react`, which replaces the emoji.
+- Chat: a titled toolbar with a provider badge, unboxed Markdown answers with styled code and a hover Copy button, gradient user pills, typing dots while waiting, and a streaming caret. An empty state lists the shortcuts. The composer is a floating glass bar with gradient mic and send buttons, an auto-growing input, and an inline recording strip showing source, timer, a level meter, and Discard/Done. Errors and warnings are rounded banners.
+- Settings and Profiles use grouped cards with switches; the Profiles page opens on the first profile.
+- Design preview: `pnpm design` (or `vite build --mode mock`) renders the UI in a browser against a mocked IPC (`src/dev/mock-ipc.ts`, sample data, `?view=` and `?state=` for empty, recording, transcribing, streaming and error). It is excluded from the app bundle. Headless Chrome screenshots of chat, sidebar, settings, profiles, empty, recording and light mode were reviewed.
+- Checks run: typecheck and Vitest clean; the signed bundle builds and launches.
+
 ## Assessment of the requirements
 
 The spec is careful about authorization, data boundaries and delivery semantics, and those parts hold up. Changes proposed (applied to SPEC/PLAN where marked):

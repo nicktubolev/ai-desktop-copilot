@@ -1,12 +1,15 @@
+import { FilePlus, FileText, Plus, UserRound, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { PROVIDER_KINDS, type Profile } from "./bindings";
 import { useChat } from "./chat-store";
 import { providerLabel } from "./labels";
 import { useProfiles } from "./profiles-store";
+import { Card, cx, IconButton, Pill, Row, Select } from "./ui";
 import { useView } from "./view-store";
 
 const EDIT_PROFILES = "__edit__";
-const selectClass = "rounded border border-neutral-300 bg-transparent px-1 dark:border-neutral-700";
+const fieldClass =
+  "block w-full rounded-xl border border-black/10 bg-white/60 px-3 py-2 text-[13px] outline-none placeholder:text-zinc-400 focus:ring-2 focus:ring-blue-500/40 dark:border-white/10 dark:bg-black/20";
 
 /** Picks the profile that new conversations start with. */
 export function NewConversationProfile() {
@@ -15,9 +18,10 @@ export function NewConversationProfile() {
   const newProfileId = useChat((s) => s.newProfileId);
   const chooseNewProfile = useChat((s) => s.chooseNewProfile);
   return (
-    <select
+    <Select
+      compact
       aria-label="Profile for new conversations"
-      className={`mx-2 mt-2 py-1 text-sm ${selectClass}`}
+      className="w-full"
       value={newProfileId ?? ""}
       onChange={(event) => {
         const value = event.target.value;
@@ -35,7 +39,7 @@ export function NewConversationProfile() {
         </option>
       ))}
       <option value={EDIT_PROFILES}>Edit profiles…</option>
-    </select>
+    </Select>
   );
 }
 
@@ -44,20 +48,17 @@ export function ConversationProfilePicker({ profileId }: { profileId: string | n
   const profiles = useProfiles((s) => s.profiles);
   const setConversationProfile = useChat((s) => s.setConversationProfile);
   return (
-    <select
-      aria-label="Conversation profile"
-      title="Standing instructions and documents used by later turns"
-      className={selectClass}
-      value={profileId ?? ""}
-      onChange={(event) => void setConversationProfile(event.target.value || null)}
-    >
-      <option value="">No profile</option>
-      {profiles.map((profile) => (
-        <option key={profile.id} value={profile.id}>
-          {profile.name}
-        </option>
-      ))}
-    </select>
+    <span className="inline-flex items-center gap-1" title="Standing instructions and documents used by later turns">
+      <UserRound size={13} className="text-zinc-500" />
+      <Select compact aria-label="Conversation profile" value={profileId ?? ""} onChange={(event) => void setConversationProfile(event.target.value || null)}>
+        <option value="">No profile</option>
+        {profiles.map((profile) => (
+          <option key={profile.id} value={profile.id}>
+            {profile.name}
+          </option>
+        ))}
+      </Select>
+    </span>
   );
 }
 
@@ -67,50 +68,48 @@ export function ProfileEditor() {
   const edit = useProfiles((s) => s.edit);
   const create = useProfiles((s) => s.create);
   const [newName, setNewName] = useState("");
+  const first = profiles[0];
+  useEffect(() => {
+    if (!editing && first) void edit(first);
+  }, [editing, first, edit]);
 
   return (
-    <section className="flex-1 overflow-y-auto p-4 text-sm">
-      <div className="mb-3 flex items-center justify-between">
-        <h2 className="font-medium">Profiles</h2>
-        <button className="rounded border px-2 py-0.5 text-xs" onClick={() => useView.getState().show("chat")}>
-          Done
-        </button>
-      </div>
-      <p className="mb-3 text-xs text-neutral-500">
-        A profile adds standing instructions, a document library and a project to every turn of the conversations that use it.
-        Only excerpts matching each question are sent.
-      </p>
-      <div className="mb-4 flex flex-wrap gap-2">
-        {profiles.map((profile) => (
-          <button
-            key={profile.id}
-            className={`rounded border px-2 py-0.5 ${profile.id === editing?.id ? "bg-neutral-100 dark:bg-neutral-800" : ""}`}
-            onClick={() => void edit(profile)}
+    <section className="flex-1 overflow-y-auto">
+      <div className="mx-auto max-w-lg space-y-6 px-5 pt-2 pb-10">
+        <div className="flex items-center justify-between">
+          <h1 className="text-xl font-semibold text-zinc-900 dark:text-white">Profiles</h1>
+          <Pill onClick={() => useView.getState().show("chat")}>Done</Pill>
+        </div>
+        <p className="text-[13px] leading-relaxed text-zinc-500">
+          A profile adds standing instructions, a document library and a project to every turn of the conversations that use it. Only
+          excerpts that match each question are sent.
+        </p>
+        <div className="flex flex-wrap items-center gap-1.5">
+          {profiles.map((profile) => (
+            <Pill key={profile.id} active={profile.id === editing?.id} onClick={() => void edit(profile)}>
+              {profile.name}
+            </Pill>
+          ))}
+          <form
+            className="flex items-center gap-1"
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (!newName.trim()) return;
+              void create(newName);
+              setNewName("");
+            }}
           >
-            {profile.name}
-          </button>
-        ))}
-        <form
-          className="flex gap-1"
-          onSubmit={(event) => {
-            event.preventDefault();
-            if (!newName.trim()) return;
-            void create(newName);
-            setNewName("");
-          }}
-        >
-          <input
-            className="w-32 rounded border border-neutral-300 bg-transparent px-1 dark:border-neutral-700"
-            placeholder="New profile name"
-            value={newName}
-            onChange={(event) => setNewName(event.target.value)}
-          />
-          <button className="rounded border px-2" disabled={!newName.trim()}>
-            Add
-          </button>
-        </form>
+            <input
+              className="h-7 w-36 rounded-full border border-black/10 bg-white/60 px-3 text-xs outline-none focus:ring-2 focus:ring-blue-500/40 dark:border-white/10 dark:bg-black/20"
+              placeholder="New profile name"
+              value={newName}
+              onChange={(event) => setNewName(event.target.value)}
+            />
+            <IconButton icon={Plus} label="Add profile" size="sm" type="submit" disabled={!newName.trim()} />
+          </form>
+        </div>
+        {editing ? <ProfileForm key={editing.id} profile={editing} /> : <p className="text-[13px] text-zinc-500">Pick a profile above, or create one.</p>}
       </div>
-      {editing && <ProfileForm key={editing.id} profile={editing} />}
     </section>
   );
 }
@@ -125,81 +124,82 @@ function ProfileForm({ profile }: { profile: Profile }) {
   const changed = JSON.stringify(draft) !== JSON.stringify(profile);
 
   return (
-    <div className="space-y-3">
-      <label className="block">
-        <span className="text-xs text-neutral-500">Name</span>
-        <input
-          className="block w-full rounded border border-neutral-300 bg-transparent px-2 py-1 dark:border-neutral-700"
-          value={draft.name}
-          onChange={(event) => setDraft({ ...draft, name: event.target.value })}
-        />
-      </label>
-      <label className="block">
-        <span className="text-xs text-neutral-500">Instructions and response style, sent with every turn</span>
-        <textarea
-          className="block min-h-24 w-full rounded border border-neutral-300 bg-transparent p-2 dark:border-neutral-700"
-          value={draft.instructions}
-          onChange={(event) => setDraft({ ...draft, instructions: event.target.value })}
-        />
-      </label>
-      <div className="flex flex-wrap gap-3">
-        <label className="text-xs">
-          <span className="block text-neutral-500">Project</span>
-          <select
-            className={selectClass}
-            value={draft.projectId ?? ""}
-            onChange={(event) => setDraft({ ...draft, projectId: event.target.value || null })}
-          >
-            <option value="">None</option>
-            {projects.map((project) => (
-              <option key={project.id} value={project.id}>
-                {project.name}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="text-xs">
-          <span className="block text-neutral-500">Provider for new conversations</span>
-          <select
-            className={selectClass}
-            value={draft.provider ?? ""}
-            onChange={(event) => setDraft({ ...draft, provider: PROVIDER_KINDS.find((kind) => kind === event.target.value) ?? null })}
-          >
-            <option value="">Keep current</option>
-            {PROVIDER_KINDS.map((kind) => (
-              <option key={kind} value={kind}>
-                {providerLabel[kind]}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="text-xs">
-          <span className="block text-neutral-500">Model id</span>
-          <input
-            className="w-32 rounded border border-neutral-300 bg-transparent px-1 dark:border-neutral-700"
-            placeholder="Default"
-            value={draft.model ?? ""}
-            onChange={(event) => setDraft({ ...draft, model: event.target.value.trim() || null })}
+    <div className="space-y-6">
+      <Card title="Profile">
+        <Row label="Name">
+          <input className={fieldClass} value={draft.name} onChange={(event) => setDraft({ ...draft, name: event.target.value })} />
+        </Row>
+        <Row label="Instructions and response style" hint="Sent with every turn of conversations using this profile.">
+          <textarea
+            className={cx(fieldClass, "min-h-24 resize-y")}
+            value={draft.instructions}
+            onChange={(event) => setDraft({ ...draft, instructions: event.target.value })}
           />
-        </label>
-      </div>
-      <div className="flex gap-2">
-        <button className="rounded bg-blue-600 px-3 py-1 text-white disabled:opacity-40" disabled={!changed} onClick={() => void save(draft)}>
-          Save
+        </Row>
+        <Row
+          label="Project"
+          control={
+            <Select compact aria-label="Project" value={draft.projectId ?? ""} onChange={(event) => setDraft({ ...draft, projectId: event.target.value || null })}>
+              <option value="">None</option>
+              {projects.map((project) => (
+                <option key={project.id} value={project.id}>
+                  {project.name}
+                </option>
+              ))}
+            </Select>
+          }
+        />
+        <Row
+          label="Provider for new conversations"
+          control={
+            <Select
+              compact
+              aria-label="Provider for new conversations"
+              value={draft.provider ?? ""}
+              onChange={(event) => setDraft({ ...draft, provider: PROVIDER_KINDS.find((kind) => kind === event.target.value) ?? null })}
+            >
+              <option value="">Keep current</option>
+              {PROVIDER_KINDS.map((kind) => (
+                <option key={kind} value={kind}>
+                  {providerLabel[kind]}
+                </option>
+              ))}
+            </Select>
+          }
+        />
+        <Row
+          label="Model id"
+          control={
+            <input
+              className="h-7 w-36 rounded-full border border-black/10 bg-white/60 px-3 text-xs outline-none focus:ring-2 focus:ring-blue-500/40 dark:border-white/10 dark:bg-black/20"
+              placeholder="Default"
+              value={draft.model ?? ""}
+              onChange={(event) => setDraft({ ...draft, model: event.target.value.trim() || null })}
+            />
+          }
+        />
+      </Card>
+      <div className="flex items-center gap-2">
+        <button
+          type="button"
+          className="h-8 rounded-full bg-gradient-to-b from-blue-500 to-indigo-600 px-4 text-[13px] font-medium text-white shadow-md disabled:opacity-35"
+          disabled={!changed}
+          onClick={() => void save(draft)}
+        >
+          Save changes
         </button>
+        <span className="flex-1" />
         {confirmingDelete ? (
           <>
-            <button className="rounded bg-red-600 px-3 py-1 text-white" onClick={() => void remove(profile.id)}>
-              Delete profile and its document index
-            </button>
-            <button className="rounded border px-3 py-1" onClick={() => setConfirmingDelete(false)}>
-              Keep
-            </button>
+            <Pill className="border-red-500/40 bg-red-500/10 text-red-700 dark:text-red-200" onClick={() => void remove(profile.id)}>
+              Delete profile and its index
+            </Pill>
+            <Pill onClick={() => setConfirmingDelete(false)}>Keep</Pill>
           </>
         ) : (
-          <button className="rounded border px-3 py-1 text-red-600" onClick={() => setConfirmingDelete(true)}>
+          <Pill className="text-red-600 dark:text-red-300" onClick={() => setConfirmingDelete(true)}>
             Delete…
-          </button>
+          </Pill>
         )}
       </div>
       <ProfileDocuments />
@@ -212,26 +212,26 @@ function ProfileDocuments() {
   const addDocuments = useProfiles((s) => s.addDocuments);
   const removeDocument = useProfiles((s) => s.removeDocument);
   return (
-    <div>
-      <div className="mb-1 flex items-center justify-between">
-        <span className="text-xs text-neutral-500">Documents (text extracted locally; originals are never changed)</span>
-        <button className="rounded border px-2 py-0.5 text-xs" onClick={() => void addDocuments()}>
-          Add documents…
-        </button>
-      </div>
-      {documents.length === 0 && <p className="text-xs text-neutral-500">No documents yet.</p>}
-      <ul className="space-y-1">
-        {documents.map((document) => (
-          <li key={document.id} className="flex items-center justify-between rounded border border-neutral-200 px-2 py-1 text-xs dark:border-neutral-800">
-            <span className="truncate" title={document.path}>
-              📄 {document.path.split("/").at(-1)}
-            </span>
-            <button aria-label="Remove document" className="px-1 text-neutral-400 hover:text-red-600" onClick={() => void removeDocument(document.id)}>
-              ✕
-            </button>
-          </li>
-        ))}
-      </ul>
-    </div>
+    <Card title="Documents">
+      <Row
+        label="Library"
+        hint="Text is extracted on this Mac; your original files are never changed."
+        control={
+          <Pill icon={FilePlus} onClick={() => void addDocuments()}>
+            Add…
+          </Pill>
+        }
+      />
+      {documents.length === 0 && <div className="px-4 py-3 text-xs text-zinc-500">No documents yet.</div>}
+      {documents.map((document) => (
+        <div key={document.id} className="flex items-center gap-2 px-4 py-2 text-[13px]">
+          <FileText size={14} className="shrink-0 text-blue-500" />
+          <span className="min-w-0 flex-1 truncate" title={document.path}>
+            {document.path.split("/").at(-1)}
+          </span>
+          <IconButton icon={X} label="Remove document" size="sm" onClick={() => void removeDocument(document.id)} />
+        </div>
+      ))}
+    </Card>
   );
 }
