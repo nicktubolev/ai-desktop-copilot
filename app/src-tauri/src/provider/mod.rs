@@ -1,3 +1,4 @@
+mod claude;
 mod codex;
 mod fixture;
 mod rpc;
@@ -28,15 +29,21 @@ pub struct TurnInput<'a> {
     /// Local image files sent with the prompt.
     pub images: &'a [String],
     pub client_message_id: &'a str,
+    /// True when the session ID was just created and the provider has never seen it.
+    pub new_session: bool,
 }
 
 pub struct Providers {
     codex: codex::CodexProvider,
+    claude: claude::ClaudeProvider,
 }
 
 impl Providers {
-    pub fn new(codex_workspace: PathBuf) -> Self {
-        Self { codex: codex::CodexProvider::new(codex_workspace) }
+    pub fn new(data_dir: PathBuf) -> Self {
+        Self {
+            codex: codex::CodexProvider::new(data_dir.join("codex-workspace")),
+            claude: claude::ClaudeProvider::new(data_dir.join("claude-workspace")),
+        }
     }
 
     /// Returns the provider session to bind, starting or resuming it as needed. `None` means the provider has no sessions.
@@ -52,6 +59,8 @@ impl Providers {
                 let connection = self.codex.connection().await?;
                 Ok(Some(connection.ensure_thread(existing, model).await?))
             }
+            // Claude accepts a client-chosen session ID on the first turn.
+            ProviderKind::Claude => Ok(Some(existing.map_or_else(|| uuid::Uuid::now_v7().to_string(), str::to_owned))),
         }
     }
 
@@ -72,13 +81,14 @@ impl Providers {
                 }
                 connection.run_turn(thread_id, input, on_delta, cancel).await
             }
-            (ProviderKind::Codex, None) => Err(ProviderError::Failed("Codex turn has no thread".into())),
+            (ProviderKind::Claude, Some(session_id)) => self.claude.run_turn(session_id, input, on_delta, cancel).await,
+            (ProviderKind::Codex | ProviderKind::Claude, None) => Err(ProviderError::Failed("turn has no provider session".into())),
         }
     }
 
     pub async fn list_sessions(&self, provider: ProviderKind) -> Result<Vec<ProviderSession>, ProviderError> {
         match provider {
-            ProviderKind::Fixture => Ok(Vec::new()),
+            ProviderKind::Fixture | ProviderKind::Claude => Ok(Vec::new()),
             ProviderKind::Codex => self.codex.connection().await?.list_threads().await,
         }
     }
@@ -87,6 +97,7 @@ impl Providers {
         match provider {
             ProviderKind::Fixture => Ok(Vec::new()),
             ProviderKind::Codex => self.codex.connection().await?.list_models().await,
+            ProviderKind::Claude => Ok(self.claude.models()),
         }
     }
 }

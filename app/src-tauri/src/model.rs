@@ -6,11 +6,12 @@ use serde::{Deserialize, Serialize};
 pub enum ProviderKind {
     Fixture,
     Codex,
+    Claude,
 }
 
 impl ProviderKind {
     /// Offered in the UI in this order; the first is the default.
-    pub const ALL: [Self; 2] = [Self::Codex, Self::Fixture];
+    pub const ALL: [Self; 3] = [Self::Codex, Self::Claude, Self::Fixture];
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type, sqlx::Type)]

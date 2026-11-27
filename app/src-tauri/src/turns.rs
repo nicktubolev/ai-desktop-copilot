@@ -110,7 +110,13 @@ impl Turns {
         }
         let images: Vec<String> =
             self.store.message_attachments(&user_message.id).await.map_err(stored)?.into_iter().map(|a| a.path).collect();
-        let input = TurnInput { model, prompt: &user_message.content, images: &images, client_message_id: &user_message.id };
+        let input = TurnInput {
+            model,
+            prompt: &user_message.content,
+            images: &images,
+            client_message_id: &user_message.id,
+            new_session: existing.is_none(),
+        };
         self.providers.run_turn(attempt.provider, session.as_deref(), input, on_delta, cancel).await
     }
 

@@ -36,7 +36,7 @@ export const events = {
 };
 
 /* Constants */
-export const PROVIDER_KINDS = ["codex","fixture"] as const;
+export const PROVIDER_KINDS = ["codex","claude","fixture"] as const;
 
 export const RECORDING_SOURCES = ["system","microphone"] as const;
 
@@ -84,7 +84,7 @@ export type Message = {
 	createdAt: number,
 };
 
-export type ProviderKind = "fixture" | "codex";
+export type ProviderKind = "fixture" | "codex" | "claude";
 
 export type ProviderModel = {
 	id: string,

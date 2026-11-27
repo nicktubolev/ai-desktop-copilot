@@ -24,6 +24,7 @@ const stateNotice: Partial<Record<TurnState, string>> = {
 
 const providerLabel: Record<ProviderKind, string> = {
   codex: "Codex",
+  claude: "Claude",
   fixture: "Fixture (offline test)",
 };
 
@@ -143,7 +144,7 @@ function Sidebar() {
       >
         New conversation
       </button>
-      {provider !== "fixture" && (
+      {provider === "codex" && (
         <button className="mx-2 mb-2 text-left text-xs text-blue-600 underline" onClick={() => void loadSessions()}>
           Continue a {providerLabel[provider]} session…
         </button>

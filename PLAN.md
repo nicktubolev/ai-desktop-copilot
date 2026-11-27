@@ -37,7 +37,7 @@ Start with current official documentation and small, independent probes. Use syn
 
 - [ ] Add approved repository roots and search, attachment extraction, FTS5 and reusable profiles. Test path boundaries and outbound context.
 - [ ] Add supported discovery, fork, import, refresh and sequential session reconciliation. Handle external activity and uncertain delivery.
-- [ ] Add Claude when the Phase 0 authorization/capability evidence supports it. Reuse provider contract tests and make unavailable capabilities explicit.
+- [x] Add Claude when the Phase 0 authorization/capability evidence supports it. Reuse provider contract tests and make unavailable capabilities explicit.
 
 **Exit:** FR-08 sequential refresh and FR-09/10 acceptance criteria pass. Claude has either a verified supported path or a documented disabled state. The two providers have separate bindings.
 

@@ -66,7 +66,7 @@ pub fn run() {
             let store = tauri::async_runtime::block_on(store::Store::open(&data_dir.join("copilot.db")))?;
             let saved = tauri::async_runtime::block_on(store.settings())?;
             settings::apply(app.handle(), &saved);
-            app.manage(turns::Turns::new(store, provider::Providers::new(data_dir.join("codex-workspace"))));
+            app.manage(turns::Turns::new(store, provider::Providers::new(data_dir.clone())));
             Ok(())
         })
         .build(tauri::generate_context!())
