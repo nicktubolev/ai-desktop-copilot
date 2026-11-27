@@ -397,3 +397,21 @@ async fn refresh_imports_external_turns_once_and_never_duplicates_local_ones() {
     assert_eq!(contents.len(), 4);
     assert_eq!(contents[..2], ["question cli-turn", "answer cli-turn"], "imported turns sort by their provider start time");
 }
+
+#[tokio::test]
+async fn unseen_turns_include_running_ones_but_not_local_or_imported() {
+    let turns = Turns::new(memory_store().await, Providers::new(std::env::temp_dir()));
+    let store = turns.store();
+    let conversation = store.create_conversation(ProviderKind::Fixture, None).await.unwrap();
+    let (_, local) = reply_to(&turns, &conversation.id, "sent from the app").await;
+    let history = [
+        provider_turn("app-turn", Some(&local.user_message_id), false),
+        provider_turn("cli-turn", None, false),
+        provider_turn("cli-running", None, true),
+    ];
+    let ids = |unseen: Vec<&crate::provider::ProviderTurn>| unseen.iter().map(|t| t.id.clone()).collect::<Vec<_>>();
+
+    assert_eq!(ids(store.unseen_provider_turns(&conversation.id, &history).await.unwrap()), ["cli-turn", "cli-running"]);
+    store.import_provider_turns(&conversation.id, &history).await.unwrap();
+    assert_eq!(ids(store.unseen_provider_turns(&conversation.id, &history).await.unwrap()), ["cli-running"]);
+}

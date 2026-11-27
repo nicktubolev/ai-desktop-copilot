@@ -270,6 +270,12 @@ Probe: Tauri 2 app bundle (`CopilotProbe.app`, 4 MB) linking a Swift static libr
 - The app now sends each Claude turn with `uuid` = the local message ID. **Check with Claude** reads that transcript (read-only; the app never writes it) and applies the same outcomes as Codex: received and finished, received but unfinished, or never received. The transcript format is undocumented, so a missing file reports "cannot look the message up" instead of guessing.
 - Checks run: `cargo test` 49 passed, including transcript parsing. The live Claude test confirms a real turn is found by its client uuid and an unknown uuid reads as never received; its session folder was deleted afterwards.
 
+## Phase 4 slice 11 — external activity warning (2026-11-27)
+
+- Codex's thread `status` reflects only this app's own server process, so it cannot see a CLI elsewhere. Before each Codex send the app reads the thread history instead. A turn it neither sent (by client ID) nor imported is outside activity. If one is still running, the message is held with "Codex is answering in another client" (Send anyway / Wait). If finished turns were added, it is held with Refresh first / Send anyway / Cancel. Nothing is sent until the user chooses. If the check itself fails, the send goes ahead and reports the real error. This is best effort; a local check cannot lock out another client.
+- Fork is not offered: the app has no fork flow yet.
+- Checks run: `cargo test` 50 passed (unseen turns include running ones and drop after import); typecheck, Vitest and the signed bundle are clean.
+
 ## Assessment of the requirements
 
 The spec is careful about authorization, data boundaries and delivery semantics, and those parts hold up. Changes proposed (applied to SPEC/PLAN where marked):
@@ -296,7 +302,7 @@ None.
 
 ## Next handoff
 
-Implemented: Phases 1–3 and FR-08 (resume, reconcile, CLI refresh), FR-09, FR-10, FR-11 deletion and cleanup, FR-01 always-on-top and theme, and configurable shortcuts. Remaining roadmap item is the P1 external-activity warning.
+Implemented: Phases 1–3 and FR-08 (resume, reconcile, CLI refresh), FR-09, FR-10, FR-11 deletion and cleanup, FR-01 always-on-top and theme, and configurable shortcuts. All roadmap items are implemented except forking a session; what remains is the hand test pass below.
 
 **Hand test pass (Not yet performed).** Builds are signed with the stable local identity, so permissions granted once persist across rebuilds. Earlier ad-hoc permission entries were reset. Check:
 

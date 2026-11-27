@@ -6,7 +6,7 @@ use tokio_util::sync::CancellationToken;
 use crate::{
     context,
     error::{AppError, AppResult},
-    model::{AttachmentKind, Message, Reconciliation, SubmittedTurn, TurnAttempt, TurnEvent, TurnState},
+    model::{AttachmentKind, ExternalActivity, Message, Reconciliation, SubmittedTurn, TurnAttempt, TurnEvent, TurnState},
     provider::{Delivery, ProviderError, ProviderOutcome, Providers, TurnInput},
     store::{file_name, Store},
 };
@@ -181,6 +181,25 @@ impl Turns {
         match history {
             Some(turns) => Ok(Some(self.store.import_provider_turns(conversation_id, &turns).await?)),
             None => Ok(None),
+        }
+    }
+
+    /// Checks the provider's history for turns this conversation has not seen, before the user sends another.
+    pub async fn external_activity(&self, conversation_id: &str) -> AppResult<ExternalActivity> {
+        let conversation = self.store.conversation(conversation_id).await?;
+        let Some(session) = self.store.provider_session(conversation_id, conversation.provider).await? else {
+            return Ok(ExternalActivity::None);
+        };
+        let history =
+            self.providers.read_history(conversation.provider, &session).await.map_err(|e| AppError::Provider(e.to_string()))?;
+        let Some(turns) = history else { return Ok(ExternalActivity::None) };
+        let unseen = self.store.unseen_provider_turns(conversation_id, &turns).await?;
+        if unseen.iter().any(|turn| turn.running) {
+            return Ok(ExternalActivity::Running);
+        }
+        match u32::try_from(unseen.len()).unwrap_or(u32::MAX) {
+            0 => Ok(ExternalActivity::None),
+            count => Ok(ExternalActivity::NewTurns { count }),
         }
     }
 

@@ -9,6 +9,7 @@ import {
   type AppError,
   type Conversation,
   type ConversationDetail,
+  type ExternalActivity,
   type Profile,
   type Project,
   type ProviderKind,
@@ -50,8 +51,12 @@ type ChatState = {
   /** Removes the local copy; the provider keeps its own session history. */
   deleteConversation: (conversationId: string) => Promise<void>;
   discardAttachment: (attachmentId: string) => Promise<void>;
-  /** Sends to the open conversation unless a pinned `conversationId` is given. */
+  /** Sends to the open conversation unless a pinned `conversationId` is given. Resolves false when nothing was sent. */
   submit: (text: string, attachmentIds?: string[], conversationId?: string) => Promise<boolean>;
+  /** Set when the provider's own client changed the session; the held message waits for the user's choice. */
+  externalWarning: { activity: Exclude<ExternalActivity, { kind: "none" }>; held: HeldMessage } | null;
+  sendHeldAnyway: () => Promise<void>;
+  dismissExternalWarning: () => void;
   captureScreen: () => Promise<void>;
   /** Picks files and attaches their locally extracted text as drafts of the open conversation. */
   attachDocuments: () => Promise<void>;
@@ -62,6 +67,8 @@ type ChatState = {
   reconcile: (attemptId: string) => Promise<void>;
   dismissError: () => void;
 };
+
+type HeldMessage = { text: string; attachmentIds: string[]; conversationId: string };
 
 export const SCREENSHOT_PROMPT =
   "Identify the task or question in this screenshot and answer it concisely. If the image is unreadable, say what is missing.";
@@ -83,6 +90,33 @@ export const useChat = create<ChatState>()((set, get) => {
     ]);
     const stillOpen = get().detail?.conversation.id === conversationId;
     set({ conversations, ...(stillOpen ? { detail } : {}) });
+  }
+
+  async function send({ text, attachmentIds, conversationId }: HeldMessage): Promise<boolean> {
+    // Pinned at submit time: switching conversations later cannot reroute this turn's events.
+    const onEvent = new Channel<TurnEvent>();
+    let attemptId: string | null = null;
+    const pending: TurnEvent[] = [];
+    const apply = (event: TurnEvent) => {
+      if (attemptId === null) {
+        pending.push(event);
+        return;
+      }
+      set({ streaming: reduceStreaming(get().streaming, attemptId, event) });
+      if (event.type === "finished") void guarded(() => refresh(conversationId));
+    };
+    onEvent.onmessage = apply;
+    try {
+      const submitted = await commands.submitTurn(conversationId, text, attachmentIds, onEvent);
+      attemptId = submitted.attempt.id;
+      set({ streaming: { attemptId, conversationId, text: "" } });
+      await refresh(conversationId);
+      pending.splice(0).forEach(apply);
+      return true;
+    } catch (error) {
+      set({ error: describe(error) });
+      return false;
+    }
   }
 
   async function guarded(work: () => Promise<void>) {
@@ -207,31 +241,29 @@ export const useChat = create<ChatState>()((set, get) => {
     submit: async (text, attachmentIds = [], pinnedConversationId) => {
       const conversationId = pinnedConversationId ?? get().detail?.conversation.id;
       if (!conversationId) return false;
-      // Pinned at submit time: switching conversations later cannot reroute this turn's events.
-      const onEvent = new Channel<TurnEvent>();
-      let attemptId: string | null = null;
-      const pending: TurnEvent[] = [];
-      const apply = (event: TurnEvent) => {
-        if (attemptId === null) {
-          pending.push(event);
-          return;
+      const provider = get().conversations.find((conversation) => conversation.id === conversationId)?.provider;
+      if (provider === "codex") {
+        // Best effort: if the check itself fails, the send reports the real problem.
+        const activity = await commands.checkExternalActivity(conversationId).catch(() => null);
+        if (activity && activity.kind !== "none") {
+          set({ externalWarning: { activity, held: { text, attachmentIds, conversationId } } });
+          return false;
         }
-        set({ streaming: reduceStreaming(get().streaming, attemptId, event) });
-        if (event.type === "finished") void guarded(() => refresh(conversationId));
-      };
-      onEvent.onmessage = apply;
-      try {
-        const submitted = await commands.submitTurn(conversationId, text, attachmentIds, onEvent);
-        attemptId = submitted.attempt.id;
-        set({ streaming: { attemptId, conversationId, text: "" } });
-        await refresh(conversationId);
-        pending.splice(0).forEach(apply);
-        return true;
-      } catch (error) {
-        set({ error: describe(error) });
-        return false;
       }
+      return send({ text, attachmentIds, conversationId });
     },
+
+    externalWarning: null,
+
+    sendHeldAnyway: async () => {
+      const warning = get().externalWarning;
+      if (!warning) return;
+      set({ externalWarning: null });
+      const sent = await send(warning.held);
+      if (sent && get().draft.trim() === warning.held.text) set({ draft: "" });
+    },
+
+    dismissExternalWarning: () => set({ externalWarning: null }),
 
     captureScreen: () =>
       guarded(async () => {

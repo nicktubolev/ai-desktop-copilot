@@ -14,6 +14,7 @@ export const commands = {
 	reconcileTurn: (attemptId: string, options?: InvokeOptions) => __TAURI_INVOKE<Reconciliation>("reconcile_turn", { attemptId }, options),
 	/**  Returns how many turns made in the provider's own client were added; `None` when the provider cannot read history. */
 	refreshConversation: (conversationId: string, options?: InvokeOptions) => __TAURI_INVOKE<number | null>("refresh_conversation", { conversationId }, options),
+	checkExternalActivity: (conversationId: string, options?: InvokeOptions) => __TAURI_INVOKE<ExternalActivity>("check_external_activity", { conversationId }, options),
 	listProviderSessions: (provider: ProviderKind, options?: InvokeOptions) => __TAURI_INVOKE<ProviderSession[]>("list_provider_sessions", { provider }, options),
 	listModels: (provider: ProviderKind, options?: InvokeOptions) => __TAURI_INVOKE<ProviderModel[]>("list_models", { provider }, options),
 	/**  Continues a session from the provider's own client; earlier history stays with the provider. */
@@ -123,6 +124,16 @@ export type ConversationDetail = {
 	attempts: TurnAttempt[],
 	attachments: Attachment[],
 };
+
+/**
+ *  Activity in the provider's own client that this conversation has not seen. Detection is best effort:
+ *  nothing stops another client from writing to the same session.
+ */
+export type ExternalActivity = { kind: "none" } | 
+/**  Another client is answering in this session right now. */
+{ kind: "running" } | 
+/**  Finished turns were added elsewhere since the last refresh. */
+{ kind: "newTurns"; count: number };
 
 export type Message = {
 	id: string,

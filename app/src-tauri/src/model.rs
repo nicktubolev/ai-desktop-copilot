@@ -196,3 +196,15 @@ pub enum Reconciliation {
     /// This provider cannot look messages up.
     Unsupported,
 }
+
+/// Activity in the provider's own client that this conversation has not seen. Detection is best effort:
+/// nothing stops another client from writing to the same session.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase", rename_all_fields = "camelCase", tag = "kind")]
+pub enum ExternalActivity {
+    None,
+    /// Another client is answering in this session right now.
+    Running,
+    /// Finished turns were added elsewhere since the last refresh.
+    NewTurns { count: u32 },
+}

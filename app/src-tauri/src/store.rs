@@ -315,27 +315,16 @@ impl Store {
         self.conversation(conversation_id).await
     }
 
+    /// Turns in `turns` that this app neither sent (matched by client ID) nor copied in already, running ones included.
+    pub async fn unseen_provider_turns<'a>(&self, conversation_id: &str, turns: &'a [ProviderTurn]) -> AppResult<Vec<&'a ProviderTurn>> {
+        let mut conn = self.pool.acquire().await?;
+        unseen(&mut conn, conversation_id, turns).await
+    }
+
     /// Copies finished turns made outside this app into the conversation; returns how many were added.
-    /// Turns this app sent (matched by client ID) and turns already copied are skipped.
     pub async fn import_provider_turns(&self, conversation_id: &str, turns: &[ProviderTurn]) -> AppResult<usize> {
         let mut tx = self.pool.begin().await?;
-        let local: HashSet<String> = sqlx::query_scalar("SELECT id FROM messages WHERE conversation_id = ?")
-            .bind(conversation_id)
-            .fetch_all(&mut *tx)
-            .await?
-            .into_iter()
-            .collect();
-        let imported: HashSet<String> =
-            sqlx::query_scalar("SELECT provider_turn_id FROM messages WHERE conversation_id = ? AND provider_turn_id IS NOT NULL")
-                .bind(conversation_id)
-                .fetch_all(&mut *tx)
-                .await?
-                .into_iter()
-                .collect();
-        let external = turns.iter().filter(|turn| {
-            let sent_here = turn.client_id.as_ref().is_some_and(|id| local.contains(id));
-            !turn.running && !sent_here && !imported.contains(&turn.id)
-        });
+        let external: Vec<&ProviderTurn> = unseen(&mut tx, conversation_id, turns).await?.into_iter().filter(|turn| !turn.running).collect();
         let mut added = 0;
         for turn in external {
             let created_at = if turn.started_at_ms > 0 { turn.started_at_ms } else { now_ms() };
@@ -613,6 +602,25 @@ impl Store {
             })
             .collect())
     }
+}
+
+async fn unseen<'a>(conn: &mut sqlx::SqliteConnection, conversation_id: &str, turns: &'a [ProviderTurn]) -> AppResult<Vec<&'a ProviderTurn>> {
+    let local: HashSet<String> =
+        sqlx::query_scalar("SELECT id FROM messages WHERE conversation_id = ?").bind(conversation_id).fetch_all(&mut *conn).await?.into_iter().collect();
+    let imported: HashSet<String> =
+        sqlx::query_scalar("SELECT provider_turn_id FROM messages WHERE conversation_id = ? AND provider_turn_id IS NOT NULL")
+            .bind(conversation_id)
+            .fetch_all(&mut *conn)
+            .await?
+            .into_iter()
+            .collect();
+    Ok(turns
+        .iter()
+        .filter(|turn| {
+            let sent_here = turn.client_id.as_ref().is_some_and(|id| local.contains(id));
+            !sent_here && !imported.contains(&turn.id)
+        })
+        .collect())
 }
 
 async fn insert_conversation(

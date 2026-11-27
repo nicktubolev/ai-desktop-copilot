@@ -3,7 +3,7 @@ use tauri::{ipc::Channel, State};
 use crate::{
     error::AppResult,
     error::AppError,
-    model::{Conversation, ConversationDetail, Project, ProviderKind, ProviderModel, ProviderSession, Reconciliation, SubmittedTurn, TurnEvent},
+    model::{Conversation, ConversationDetail, Project, ProviderKind, ProviderModel, ProviderSession, ExternalActivity, Reconciliation, SubmittedTurn, TurnEvent},
     turns::Turns,
 };
 
@@ -122,4 +122,10 @@ pub async fn reconcile_turn(turns: State<'_, Turns>, attempt_id: String) -> AppR
 pub async fn refresh_conversation(turns: State<'_, Turns>, conversation_id: String) -> AppResult<Option<u32>> {
     let added = turns.refresh_from_provider(&conversation_id).await?;
     Ok(added.map(|count| u32::try_from(count).unwrap_or(u32::MAX)))
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn check_external_activity(turns: State<'_, Turns>, conversation_id: String) -> AppResult<ExternalActivity> {
+    turns.external_activity(&conversation_id).await
 }

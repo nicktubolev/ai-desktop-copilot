@@ -62,6 +62,7 @@ export default function App() {
         ) : (
           <>
             <Conversation />
+            <ExternalActivityBanner />
             <Composer />
           </>
         )}
@@ -418,6 +419,40 @@ function ShareHidingBadge() {
   return (
     <div className="bg-amber-50 px-4 py-1 text-xs text-amber-800 dark:bg-amber-950 dark:text-amber-200">
       Hidden from screen sharing — not guaranteed for every app
+    </div>
+  );
+}
+
+function ExternalActivityBanner() {
+  const warning = useChat((s) => s.externalWarning);
+  const sendHeldAnyway = useChat((s) => s.sendHeldAnyway);
+  const dismiss = useChat((s) => s.dismissExternalWarning);
+  const refreshFromProvider = useChat((s) => s.refreshFromProvider);
+  if (!warning) return null;
+  const message =
+    warning.activity.kind === "running"
+      ? "Codex is answering in another client right now. Sending now may interleave the two conversations."
+      : `${warning.activity.count} turn(s) were added in the Codex CLI since this conversation last saw the session.`;
+  return (
+    <div className="flex flex-wrap items-center gap-2 border-t border-amber-300 bg-amber-50 px-3 py-2 text-xs dark:border-amber-800 dark:bg-amber-950">
+      <span className="flex-1">{message} Your message has not been sent.</span>
+      {warning.activity.kind === "newTurns" && (
+        <button
+          className="underline"
+          onClick={() => {
+            dismiss();
+            void refreshFromProvider();
+          }}
+        >
+          Refresh first
+        </button>
+      )}
+      <button className="underline" onClick={() => void sendHeldAnyway()}>
+        Send anyway
+      </button>
+      <button className="underline" onClick={dismiss}>
+        {warning.activity.kind === "running" ? "Wait" : "Cancel"}
+      </button>
     </div>
   );
 }
