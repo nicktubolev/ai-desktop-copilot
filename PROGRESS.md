@@ -263,17 +263,18 @@ The spec is careful about authorization, data boundaries and delivery semantics,
 | --- | --- |
 | 2026-11-27 | Codex uses the shared `~/.codex` home with the per-version lockdown, keeping CLI session resume. |
 | 2026-11-27 | ⌘⇧H no longer shows/hides the window. It toggles an opt-in, persisted "Hide from screen sharing" setting (`set_content_protected`, i.e. `NSWindow.sharingType = .none`); the window stays visible to the user, an indicator shows while it is on, and the UI says some capture tools may ignore it. |
+| 2026-11-27 | Builds are signed with a self-signed "AI Desktop Copilot Local Signing" identity (login keychain, trusted for code signing only, valid 10 years) and the hardened runtime with the `audio-input` entitlement. The designated requirement is the bundle ID plus the certificate's leaf hash, so macOS permissions survive rebuilds. Signing needs this keychain identity; on another Mac, create one the same way or remove `signingIdentity` from `tauri.conf.json`. |
 | 2026-11-27 | Claude uses the personal-use reading: the app spawns the unmodified `claude` binary with the user's own login, never reads or handles credentials, and is not distributed. |
 
 ## Open decisions
 
-1. Stable code-signing identity: self-signed certificate (local, free) or Apple Development certificate (needs an Apple ID and Xcode).
+None.
 
 ## Next handoff
 
 Implemented: Phases 1–3 and FR-08 (resume, reconcile, CLI refresh), FR-09, FR-10, FR-11 deletion and cleanup, FR-01 always-on-top and theme, and configurable shortcuts. Remaining roadmap items are P1: opacity, menu bar mode, Both audio mode, vocabulary hints, the medium model, Claude delivery dedupe, and the external-activity warning.
 
-**Hand test pass (Not yet performed).** Grant permissions once to a single build, or set up a stable signing identity first (open decision 1). Then check:
+**Hand test pass (Not yet performed).** Builds are signed with the stable local identity, so permissions granted once persist across rebuilds. Earlier ad-hoc permission entries were reset. Check:
 
 1. Shortcuts from another focused app: ⌘⇧S, ⌘⇧Space, ⌘⇧H, ⌘⇧N, ⌘⇧X, and a rebound shortcut.
 2. Screen-share exclusion while sharing (and `probes/native` with `PROBE_PROTECT`, `PROBE_NO_WINDOW`, `PROBE_HOLD_SECONDS`).

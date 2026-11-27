@@ -43,7 +43,9 @@
       "icons/icon.ico"
     ],
     "macOS": {
-      "minimumSystemVersion": "26.0"
+      "minimumSystemVersion": "26.0",
+      "signingIdentity": "AI Desktop Copilot Local Signing",
+      "entitlements": "./Entitlements.plist"
     }
   }
 }
