@@ -16,14 +16,16 @@ pub const MAIN_WINDOW: &str = "main";
 #[serde(rename_all = "camelCase")]
 pub enum ShortcutAction {
     CaptureScreen,
+    ToggleRecording,
     ToggleScreenShareHiding,
     NewConversation,
     CancelTurn,
 }
 
 impl ShortcutAction {
-    const DEFAULTS: [(Self, &'static str); 4] = [
+    const DEFAULTS: [(Self, &'static str); 5] = [
         (Self::CaptureScreen, "CommandOrControl+Shift+S"),
+        (Self::ToggleRecording, "CommandOrControl+Shift+Space"),
         (Self::ToggleScreenShareHiding, "CommandOrControl+Shift+H"),
         (Self::NewConversation, "CommandOrControl+Shift+N"),
         (Self::CancelTurn, "CommandOrControl+Shift+X"),
@@ -74,7 +76,7 @@ fn perform(app: &AppHandle, action: ShortcutAction) {
                 }
             });
         }
-        ShortcutAction::CaptureScreen => {
+        ShortcutAction::CaptureScreen | ShortcutAction::ToggleRecording => {
             let _ = ShortcutTriggered { action }.emit(app);
         }
         ShortcutAction::NewConversation | ShortcutAction::CancelTurn => {

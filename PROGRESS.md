@@ -175,6 +175,15 @@ Probe: Tauri 2 app bundle (`CopilotProbe.app`, 4 MB) linking a Swift static libr
 - Checks run: `cargo test` 20 passed; live `live_codex_reads_a_screenshot` read `ZEBRA-4417` (thread deleted afterwards); `pnpm typecheck`, `pnpm test`, `pnpm build`; debug bundle builds with the Swift library and applies migration 4.
 - Not yet: capture verified through the app by hand (needs Screen Recording granted to the app; ad-hoc builds lose it on rebuild), display picker, retry for image messages, orphaned draft cleanup.
 
+## Phase 2 slice 2 — audio and transcription (2026-11-27)
+
+- Swift recorder (`Audio.swift`): System audio through a Core Audio process tap that excludes the app's own process, or Microphone through `AVAudioEngine` (permission requested only for this mode). Raw audio is written in the source format and converted on stop to 16 kHz mono 16-bit WAV with `AVAudioConverter`; the raw file is deleted.
+- Rust (`recording.rs`): one recording at a time, pinned to the conversation open when it started. ⌘⇧Space or 🎙 starts/stops; ⌘⇧X discards while recording (otherwise cancels the reply). Auto-stop after `recordingCapSeconds` (default 300). A peak below 0.01 counts as silence and is never transcribed, because whisper invents words for silence. The WAV is deleted after transcription, and the audio folder is emptied at startup to clean up after crashes.
+- Transcription (`speech.rs`): `whisper-cli` from Homebrew with `ggml-base.bin` in the app's `models` folder; language Auto/English/Ukrainian/Polish. The model is downloaded only on request, through `/usr/bin/curl`, and kept only if size and SHA-256 match. (For this Mac the verified Phase 0 copy was placed there.)
+- Outcomes arrive as one typed `recordingEvent`: transcript (sent right away by default, or placed in the composer when "Send transcripts right away" is off), silent, failed, or canceled — the last three send nothing and say so.
+- Checks run: `cargo test` 21 passed; live `transcribes_ukrainian_fixture_offline` passed; checksum rejection test; `pnpm typecheck`, `pnpm test`, `pnpm build`; the debug bundle includes both usage descriptions and launches.
+- Not yet: recording through the app by hand (needs System Audio and Microphone grants), Both mode (P1), transcript source/duration metadata on the message, transcription progress percentage, `whisper-rs` in-process instead of the Homebrew CLI.
+
 ## Assessment of the requirements
 
 The spec is careful about authorization, data boundaries and delivery semantics, and those parts hold up. Changes proposed (applied to SPEC/PLAN where marked):
@@ -200,4 +209,4 @@ The spec is careful about authorization, data boundaries and delivery semantics,
 
 ## Next handoff
 
-Remaining Phase 0: 0.4 window behaviors and Both mode; 0.5 cancellation, cleanup, VAD gate and `whisper-rs` with Metal; Claude delivery dedupe. These fold into later Phase 1/2 work. Next: Phase 2 audio — System/Microphone recording (Core Audio tap and AVAudioEngine from the probe), 16 kHz conversion, whisper.cpp transcription with a silence gate, then transcript submission. Stable code signing is still open. Record each result with date, environment, steps, outcome, evidence and decision. Use **Not yet performed**, **In progress**, **Verified**, **Failed**, or **Blocked**. Keep secrets and captured content out of this file.
+Remaining Phase 0: 0.4 window behaviors and Both mode; 0.5 cancellation, cleanup, VAD gate and `whisper-rs` with Metal; Claude delivery dedupe. These fold into later Phase 1/2 work. Next: hand test pass across Phases 1–2 (needs a stable signing identity so permissions survive rebuilds), then Phase 3 (repository context, attachments, Claude adapter). Record each result with date, environment, steps, outcome, evidence and decision. Use **Not yet performed**, **In progress**, **Verified**, **Failed**, or **Blocked**. Keep secrets and captured content out of this file.

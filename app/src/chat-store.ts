@@ -19,6 +19,9 @@ type ChatState = {
   detail: ConversationDetail | null;
   streaming: Streaming | null;
   error: string | null;
+  /** Composer text, shared so a transcript can be placed there for review. */
+  draft: string;
+  setDraft: (draft: string) => void;
   provider: ProviderKind;
   /** `null` uses the provider's configured default model. */
   model: string | null;
@@ -74,6 +77,8 @@ export const useChat = create<ChatState>()((set, get) => {
     detail: null,
     streaming: null,
     error: null,
+    draft: "",
+    setDraft: (draft) => set({ draft }),
     provider: PROVIDER_KINDS[0],
     model: null,
     models: [],

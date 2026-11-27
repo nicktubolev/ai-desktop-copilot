@@ -17,6 +17,12 @@ export const commands = {
 	importProviderSession: (provider: ProviderKind, sessionId: string, title: string, options?: InvokeOptions) => __TAURI_INVOKE<Conversation>("import_provider_session", { provider, sessionId, title }, options),
 	/**  Captures the display under the pointer as an unsent draft attachment of `conversation_id`. */
 	captureScreen: (conversationId: string, options?: InvokeOptions) => __TAURI_INVOKE<Attachment>("capture_screen", { conversationId }, options),
+	startRecording: (conversationId: string, source: RecordingSource, options?: InvokeOptions) => __TAURI_INVOKE<null>("start_recording", { conversationId, source }, options),
+	stopRecording: (options?: InvokeOptions) => __TAURI_INVOKE<null>("stop_recording", undefined, options),
+	cancelRecording: (options?: InvokeOptions) => __TAURI_INVOKE<boolean>("cancel_recording", undefined, options),
+	recordingStatus: (options?: InvokeOptions) => __TAURI_INVOKE<RecordingStatus>("recording_status", undefined, options),
+	speechStatus: (options?: InvokeOptions) => __TAURI_INVOKE<SpeechStatus>("speech_status", undefined, options),
+	downloadSpeechModel: (options?: InvokeOptions) => __TAURI_INVOKE<SpeechStatus>("download_speech_model", undefined, options),
 	shortcutStatus: (options?: InvokeOptions) => __TAURI_INVOKE<ShortcutStatus[]>("shortcut_status", undefined, options),
 	getSettings: (options?: InvokeOptions) => __TAURI_INVOKE<Settings>("get_settings", undefined, options),
 	updateSettings: (settings: Settings, options?: InvokeOptions) => __TAURI_INVOKE<Settings>("update_settings", { settings }, options),
@@ -24,6 +30,7 @@ export const commands = {
 
 /** Events */
 export const events = {
+	recordingEvent: makeEvent<RecordingEvent, RecordingEvent>("recording-event"),
 	settings: makeEvent<Settings, Settings>("settings"),
 	shortcutTriggered: makeEvent<ShortcutTriggered, ShortcutTriggered>("shortcut-triggered"),
 };
@@ -31,8 +38,12 @@ export const events = {
 /* Constants */
 export const PROVIDER_KINDS = ["codex","fixture"] as const;
 
+export const RECORDING_SOURCES = ["system","microphone"] as const;
+
+export const TRANSCRIPTION_LANGUAGES = ["auto","en","uk","pl"] as const;
+
 /* Types */
-export type AppError = { kind: "notFound"; message: string } | { kind: "invalidInput"; message: string } | { kind: "database"; message: string } | { kind: "provider"; message: string } | { kind: "screenPermissionDenied"; message: string } | { kind: "capture"; message: string };
+export type AppError = { kind: "notFound"; message: string } | { kind: "invalidInput"; message: string } | { kind: "database"; message: string } | { kind: "provider"; message: string } | { kind: "screenPermissionDenied"; message: string } | { kind: "capture"; message: string } | { kind: "speech"; message: string };
 
 /**  A file owned by the app. `message_id` is `None` while it is still an unsent draft. */
 export type Attachment = {
@@ -90,6 +101,24 @@ export type ProviderSession = {
 	updatedAt: number,
 };
 
+export type RecordingEvent = {
+	finished: RecordingFinished,
+};
+
+export type RecordingFinished = { outcome: "transcript"; conversationId: string; text: string; source: RecordingSource; seconds: number | null } | { outcome: "silent"; conversationId: string } | { outcome: "canceled"; conversationId: string } | { outcome: "failed"; conversationId: string; message: string };
+
+export type RecordingPhase = "idle" | "recording" | "transcribing";
+
+export type RecordingSource = "system" | "microphone";
+
+export type RecordingStatus = {
+	phase: RecordingPhase,
+	source: RecordingSource | null,
+	conversationId: string | null,
+	seconds: number | null,
+	level: number | null,
+};
+
 export type Role = "user" | "assistant";
 
 export type Settings = {
@@ -97,9 +126,15 @@ export type Settings = {
 	hideFromScreenSharing: boolean,
 	/**  Sends a screenshot to the provider right after capture instead of leaving it as a draft. */
 	autoSubmitScreenshots: boolean,
+	recordingSource: RecordingSource,
+	transcriptionLanguage: TranscriptionLanguage,
+	/**  Sends a successful transcript right away instead of placing it in the composer for review. */
+	autoSubmitTranscripts: boolean,
+	/**  Recording stops automatically after this many seconds. */
+	recordingCapSeconds: number,
 };
 
-export type ShortcutAction = "captureScreen" | "toggleScreenShareHiding" | "newConversation" | "cancelTurn";
+export type ShortcutAction = "captureScreen" | "toggleRecording" | "toggleScreenShareHiding" | "newConversation" | "cancelTurn";
 
 export type ShortcutStatus = {
 	action: ShortcutAction,
@@ -112,10 +147,18 @@ export type ShortcutTriggered = {
 	action: ShortcutAction,
 };
 
+export type SpeechStatus = {
+	whisperInstalled: boolean,
+	modelInstalled: boolean,
+	modelDownloadBytes: number,
+};
+
 export type SubmittedTurn = {
 	attempt: TurnAttempt,
 	userMessage: Message,
 };
+
+export type TranscriptionLanguage = "auto" | "en" | "uk" | "pl";
 
 export type TurnAttempt = {
 	id: string,

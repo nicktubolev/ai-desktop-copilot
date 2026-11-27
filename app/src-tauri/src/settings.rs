@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager, State};
 use tauri_specta::Event;
 
-use crate::{error::AppResult, shortcuts::MAIN_WINDOW, turns::Turns};
+use crate::{error::AppResult, recording::RecordingSource, shortcuts::MAIN_WINDOW, speech::TranscriptionLanguage, turns::Turns};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type, Event)]
 #[serde(rename_all = "camelCase")]
@@ -11,11 +11,24 @@ pub struct Settings {
     pub hide_from_screen_sharing: bool,
     /// Sends a screenshot to the provider right after capture instead of leaving it as a draft.
     pub auto_submit_screenshots: bool,
+    pub recording_source: RecordingSource,
+    pub transcription_language: TranscriptionLanguage,
+    /// Sends a successful transcript right away instead of placing it in the composer for review.
+    pub auto_submit_transcripts: bool,
+    /// Recording stops automatically after this many seconds.
+    pub recording_cap_seconds: u32,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { hide_from_screen_sharing: false, auto_submit_screenshots: true }
+        Self {
+            hide_from_screen_sharing: false,
+            auto_submit_screenshots: true,
+            recording_source: RecordingSource::System,
+            transcription_language: TranscriptionLanguage::Auto,
+            auto_submit_transcripts: true,
+            recording_cap_seconds: 300,
+        }
     }
 }
 

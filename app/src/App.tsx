@@ -1,10 +1,20 @@
 import { convertFileSrc } from "@tauri-apps/api/core";
-import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useRef, type KeyboardEvent } from "react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { commands, events, PROVIDER_KINDS, type Attachment, type Message, type ProviderKind, type TurnAttempt, type TurnState } from "./bindings";
+import {
+  commands,
+  events,
+  PROVIDER_KINDS,
+  RECORDING_SOURCES,
+  TRANSCRIPTION_LANGUAGES,
+  type Attachment,
+  type Message,
+  type RecordingSource,
+  type TranscriptionLanguage, type ProviderKind, type TurnAttempt, type TurnState } from "./bindings";
 import { SCREENSHOT_PROMPT, useChat } from "./chat-store";
 import { listenForSettings, useSettings } from "./settings-store";
+import { listenForRecordings, useRecording } from "./recording-store";
 
 const stateNotice: Partial<Record<TurnState, string>> = {
   canceled: "Canceled",
@@ -27,9 +37,10 @@ export default function App() {
   useShortcuts();
   useEffect(() => {
     void useSettings.getState().load();
-    const unlisten = listenForSettings();
+    void useRecording.getState().refreshSpeech();
+    const unlisteners = [listenForSettings(), listenForRecordings()];
     return () => {
-      void unlisten.then((stop) => stop());
+      for (const unlisten of unlisteners) void unlisten.then((stop) => stop());
     };
   }, []);
 
@@ -38,6 +49,7 @@ export default function App() {
       <Sidebar />
       <main className="flex min-w-0 flex-1 flex-col">
         <ShareHidingBadge />
+        <RecordingBar />
         <ErrorBanner />
         <Conversation />
         <Composer />
@@ -64,8 +76,16 @@ function useShortcuts() {
         case "newConversation":
           void chat.createConversation();
           break;
+        case "toggleRecording":
+          void useRecording.getState().toggle();
+          break;
         case "cancelTurn":
-          void chat.cancel();
+          void useRecording
+            .getState()
+            .cancel()
+            .then((canceledRecording) => {
+              if (!canceledRecording) void chat.cancel();
+            });
           break;
       }
     });
@@ -191,7 +211,63 @@ function SettingsPanel() {
         </span>
         <span className="mt-1 block text-neutral-500">The full screen image goes to the provider. Turn off to review it first.</span>
       </label>
+      <SpeechSettings />
       <ShareHidingToggle hidden={settings.hideFromScreenSharing} />
+    </div>
+  );
+}
+
+function SpeechSettings() {
+  const settings = useSettings((s) => s.settings);
+  const update = useSettings((s) => s.update);
+  const speech = useRecording((s) => s.speech);
+  const downloading = useRecording((s) => s.downloading);
+  const downloadModel = useRecording((s) => s.downloadModel);
+  if (!settings) return null;
+  const selectClass = "rounded border border-neutral-300 bg-transparent px-1 dark:border-neutral-700";
+  return (
+    <div className="space-y-1">
+      <div className="flex gap-2">
+        <select
+          aria-label="Recording source"
+          className={selectClass}
+          value={settings.recordingSource}
+          onChange={(event) => void update({ recordingSource: event.target.value as RecordingSource })}
+        >
+          {RECORDING_SOURCES.map((source) => (
+            <option key={source} value={source}>
+              {sourceLabel[source]}
+            </option>
+          ))}
+        </select>
+        <select
+          aria-label="Transcription language"
+          className={selectClass}
+          value={settings.transcriptionLanguage}
+          onChange={(event) => void update({ transcriptionLanguage: event.target.value as TranscriptionLanguage })}
+        >
+          {TRANSCRIPTION_LANGUAGES.map((language) => (
+            <option key={language} value={language}>
+              {languageLabel[language]}
+            </option>
+          ))}
+        </select>
+      </div>
+      <label className="flex items-center gap-2">
+        <input
+          type="checkbox"
+          checked={settings.autoSubmitTranscripts}
+          onChange={(event) => void update({ autoSubmitTranscripts: event.target.checked })}
+        />
+        Send transcripts right away (⌘⇧Space)
+      </label>
+      <span className="block text-neutral-500">Audio stays on this Mac; only the transcript is sent.</span>
+      {speech && !speech.whisperInstalled && <span className="block text-amber-700">Install whisper.cpp: brew install whisper-cpp</span>}
+      {speech && !speech.modelInstalled && (
+        <button className="underline" disabled={downloading} onClick={() => void downloadModel()}>
+          {downloading ? "Downloading speech model…" : `Download speech model (${Math.round(speech.modelDownloadBytes / 1e6)} MB)`}
+        </button>
+      )}
     </div>
   );
 }
@@ -206,6 +282,41 @@ function ShareHidingToggle({ hidden }: { hidden: boolean }) {
       </span>
       <span className="mt-1 block text-neutral-500">Some sharing and recording apps may still show this window.</span>
     </label>
+  );
+}
+
+const sourceLabel: Record<RecordingSource, string> = { system: "System audio", microphone: "Microphone" };
+const languageLabel: Record<TranscriptionLanguage, string> = { auto: "Detect language", en: "English", uk: "Ukrainian", pl: "Polish" };
+
+function formatSeconds(seconds: number) {
+  const whole = Math.floor(seconds);
+  return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, "0")}`;
+}
+
+function RecordingBar() {
+  const status = useRecording((s) => s.status);
+  const toggle = useRecording((s) => s.toggle);
+  const cancel = useRecording((s) => s.cancel);
+  if (!status || status.phase === "idle") return null;
+  if (status.phase === "transcribing") {
+    return <div className="bg-blue-50 px-4 py-1 text-xs text-blue-800 dark:bg-blue-950 dark:text-blue-200">Transcribing on this Mac…</div>;
+  }
+  return (
+    <div className="flex items-center gap-3 bg-red-50 px-4 py-1 text-xs text-red-800 dark:bg-red-950 dark:text-red-200">
+      <span className="h-2 w-2 animate-pulse rounded-full bg-red-600" aria-hidden="true" />
+      <span>
+        Recording {status.source ? sourceLabel[status.source] : ""} · {formatSeconds(status.seconds ?? 0)}
+      </span>
+      <span className="h-1.5 w-20 overflow-hidden rounded bg-red-200 dark:bg-red-900" aria-label="Input level">
+        <span className="block h-full bg-red-600" style={{ width: `${Math.min(100, (status.level ?? 0) * 100)}%` }} />
+      </span>
+      <button className="underline" onClick={() => void toggle()}>
+        Stop (⌘⇧Space)
+      </button>
+      <button className="underline" onClick={() => void cancel()}>
+        Discard (⌘⇧X)
+      </button>
+    </div>
   );
 }
 
@@ -326,7 +437,10 @@ function Bubble({ role, content }: Pick<Message, "role" | "content">) {
 }
 
 function Composer() {
-  const [text, setText] = useState("");
+  const text = useChat((s) => s.draft);
+  const setText = useChat((s) => s.setDraft);
+  const recordingPhase = useRecording((s) => s.status?.phase ?? "idle");
+  const toggleRecording = useRecording((s) => s.toggle);
   const hasConversation = useChat((s) => s.detail !== null);
   const allAttachments = useChat((s) => s.detail?.attachments);
   const drafts = (allAttachments ?? []).filter((attachment) => attachment.messageId === null);
@@ -360,6 +474,14 @@ function Composer() {
         onClick={() => void captureScreen()}
       >
         📷
+      </button>
+      <button
+        className={`rounded-md border px-2 text-sm ${recordingPhase === "recording" ? "border-red-600 text-red-600" : ""}`}
+        title="Start or stop recording (⌘⇧Space)"
+        disabled={recordingPhase === "transcribing"}
+        onClick={() => void toggleRecording()}
+      >
+        🎙
       </button>
       <textarea
         className="min-h-16 flex-1 resize-none rounded-md border border-neutral-300 bg-transparent p-2 text-sm dark:border-neutral-700"

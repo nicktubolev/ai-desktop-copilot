@@ -3,8 +3,10 @@ mod commands;
 mod error;
 mod model;
 mod provider;
+mod recording;
 mod settings;
 mod shortcuts;
+mod speech;
 mod store;
 mod turns;
 
@@ -26,15 +28,23 @@ fn specta_builder() -> Builder<tauri::Wry> {
             commands::list_models,
             commands::import_provider_session,
             capture::capture_screen,
+            recording::start_recording,
+            recording::stop_recording,
+            recording::cancel_recording,
+            recording::recording_status,
+            recording::speech_status,
+            recording::download_speech_model,
             shortcuts::shortcut_status,
             settings::get_settings,
             settings::update_settings,
         ])
-        .events(collect_events![shortcuts::ShortcutTriggered, settings::Settings])
+        .events(collect_events![shortcuts::ShortcutTriggered, settings::Settings, recording::RecordingEvent])
         // Timestamps are epoch milliseconds, far below 2^53.
         .dangerously_cast_bigints_to_number()
         .disable_serde_phases()
         .constant("PROVIDER_KINDS", model::ProviderKind::ALL)
+        .constant("RECORDING_SOURCES", recording::RecordingSource::ALL)
+        .constant("TRANSCRIPTION_LANGUAGES", speech::TranscriptionLanguage::ALL)
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -45,10 +55,12 @@ pub fn run() {
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .plugin(tauri_plugin_window_state::Builder::new().build())
         .manage(shortcuts::ShortcutRegistry::default())
+        .manage(recording::Recorder::default())
         .invoke_handler(builder.invoke_handler())
         .setup(move |app| {
             builder.mount_events(app);
             shortcuts::register_defaults(app.handle());
+            recording::clean_abandoned_audio(app.handle());
             let data_dir = app.path().app_data_dir()?;
             std::fs::create_dir_all(&data_dir)?;
             let store = tauri::async_runtime::block_on(store::Store::open(&data_dir.join("copilot.db")))?;

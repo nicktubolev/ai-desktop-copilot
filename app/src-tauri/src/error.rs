@@ -15,6 +15,8 @@ pub enum AppError {
     ScreenPermissionDenied(String),
     #[error("capture failed: {0}")]
     Capture(String),
+    #[error("{0}")]
+    Speech(String),
 }
 
 impl From<sqlx::Error> for AppError {
