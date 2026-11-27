@@ -62,6 +62,8 @@ export const events = {
 /* Constants */
 export const DOCUMENT_EXTENSIONS = ["txt","md","markdown","json","yaml","yml","toml","csv","log","xml","html","css","sql","sh","rs","ts","tsx","js","jsx","mjs","py","go","java","kt","swift","c","h","cpp","hpp","cs","rb","php","pdf","docx","rtf"] as const;
 
+export const MIN_WINDOW_OPACITY = 30 as const;
+
 export const PROVIDER_KINDS = ["codex","claude","fixture"] as const;
 
 export const RECORDING_SOURCES = ["both","system","microphone"] as const;
@@ -217,6 +219,10 @@ export type Settings = {
 	/**  Keeps the window above other apps' windows. */
 	alwaysOnTop: boolean,
 	theme: Theme,
+	/**  Window background opacity in percent; text and controls stay opaque. */
+	windowOpacity: number,
+	/**  Hides the Dock icon; the app stays reachable from the menu bar. */
+	menuBarOnly: boolean,
 	shortcuts: ShortcutBinding[],
 };
 

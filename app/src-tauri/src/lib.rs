@@ -12,6 +12,7 @@ mod shortcuts;
 mod speech;
 mod storage;
 mod store;
+mod tray;
 mod turns;
 
 #[cfg(test)]
@@ -68,6 +69,7 @@ fn specta_builder() -> Builder<tauri::Wry> {
         .constant("RECORDING_SOURCES", recording::RecordingSource::ALL)
         .constant("TRANSCRIPTION_LANGUAGES", speech::TranscriptionLanguage::ALL)
         .constant("THEMES", settings::Theme::ALL)
+        .constant("MIN_WINDOW_OPACITY", settings::MIN_WINDOW_OPACITY)
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -90,6 +92,7 @@ pub fn run() {
             let saved = tauri::async_runtime::block_on(store.settings())?;
             settings::apply(app.handle(), &saved);
             shortcuts::register(app.handle(), &saved.shortcuts);
+            tray::install(app.handle())?;
             if let Err(error) = tauri::async_runtime::block_on(storage::sweep(&store, &storage::attachments_dir(app.handle())?)) {
                 eprintln!("attachment cleanup skipped: {error}");
             }

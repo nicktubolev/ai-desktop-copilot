@@ -7,7 +7,18 @@ body,
   height: 100%;
 }
 
+/* The window itself is transparent; --window-opacity (set from settings) fades only the background. */
 body {
-  @apply bg-white text-neutral-900 antialiased dark:bg-neutral-900 dark:text-neutral-100;
+  @apply text-neutral-900 antialiased dark:text-neutral-100;
+  background: rgb(255 255 255 / var(--window-opacity, 1));
+}
+
+@media (prefers-color-scheme: dark) {
+  body {
+    background: rgb(23 23 23 / var(--window-opacity, 1));
+  }
+}
+
+body {
   font-family: ui-sans-serif, system-ui, sans-serif;
 }

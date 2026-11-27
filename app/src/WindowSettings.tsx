@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { commands, THEMES, type ShortcutAction, type ShortcutStatus, type Theme } from "./bindings";
+import { commands, MIN_WINDOW_OPACITY, THEMES, type ShortcutAction, type ShortcutStatus, type Theme } from "./bindings";
 import { useSettings } from "./settings-store";
 import { acceleratorFrom, displayAccelerator } from "./shortcut-keys";
 
@@ -16,6 +16,10 @@ const actionLabel: Record<ShortcutAction, string> = {
 export function WindowSettings() {
   const settings = useSettings((s) => s.settings);
   const update = useSettings((s) => s.update);
+  const opacity = settings?.windowOpacity ?? 100;
+  useEffect(() => {
+    document.documentElement.style.setProperty("--window-opacity", String(opacity / 100));
+  }, [opacity]);
   if (!settings) return null;
   return (
     <div className="space-y-2">
@@ -36,6 +40,23 @@ export function WindowSettings() {
             </option>
           ))}
         </select>
+      </label>
+      <label className="block">
+        <span className="flex justify-between">
+          Background opacity <span>{settings.windowOpacity}%</span>
+        </span>
+        <input
+          type="range"
+          className="w-full"
+          min={MIN_WINDOW_OPACITY}
+          max={100}
+          value={settings.windowOpacity}
+          onChange={(event) => void update({ windowOpacity: Number(event.target.value) })}
+        />
+      </label>
+      <label className="flex items-center gap-2">
+        <input type="checkbox" checked={settings.menuBarOnly} onChange={(event) => void update({ menuBarOnly: event.target.checked })} />
+        Menu bar only (hide Dock icon)
       </label>
       <ShortcutSettings />
     </div>

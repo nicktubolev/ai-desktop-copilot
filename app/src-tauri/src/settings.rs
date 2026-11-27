@@ -26,6 +26,10 @@ pub struct Settings {
     /// Keeps the window above other apps' windows.
     pub always_on_top: bool,
     pub theme: Theme,
+    /// Window background opacity in percent; text and controls stay opaque.
+    pub window_opacity: u8,
+    /// Hides the Dock icon; the app stays reachable from the menu bar.
+    pub menu_bar_only: bool,
     pub shortcuts: Vec<ShortcutBinding>,
 }
 
@@ -52,13 +56,19 @@ impl Default for Settings {
             recording_cap_seconds: 300,
             always_on_top: false,
             theme: Theme::System,
+            window_opacity: 100,
+            menu_bar_only: false,
             shortcuts: default_bindings(),
         }
     }
 }
 
 /// Pushes settings that live outside the webview to the native window.
+pub const MIN_WINDOW_OPACITY: u8 = 30;
+
 pub fn apply(app: &AppHandle, settings: &Settings) {
+    #[cfg(target_os = "macos")]
+    let _ = app.set_dock_visibility(!settings.menu_bar_only);
     if let Some(window) = app.get_webview_window(MAIN_WINDOW) {
         let _ = window.set_content_protected(settings.hide_from_screen_sharing);
         let _ = window.set_always_on_top(settings.always_on_top);
@@ -73,6 +83,7 @@ pub fn apply(app: &AppHandle, settings: &Settings) {
 
 pub async fn save(app: &AppHandle, mut settings: Settings) -> AppResult<Settings> {
     settings.shortcuts = shortcuts::effective(&settings.shortcuts);
+    settings.window_opacity = settings.window_opacity.clamp(MIN_WINDOW_OPACITY, 100);
     shortcuts::validate(&settings.shortcuts).map_err(AppError::InvalidInput)?;
     let store = app.state::<Turns>().store().clone();
     let previous = store.settings().await?;
