@@ -37,10 +37,10 @@ On first use, grant Screen & System Audio Recording (screenshots and system audi
 ```sh
 cd app
 pnpm typecheck && pnpm test           # frontend
-cd src-tauri && cargo test            # backend; also regenerates src/bindings.ts
-cargo test -- --ignored               # live tests against your real accounts
 pnpm e2e                              # UI end-to-end tests (Playwright + Chrome) against the mocked backend
 pnpm design                           # UI in a browser with mocked IPC (?view=settings, ?state=recording …)
+cd src-tauri && cargo test            # backend; also regenerates src/bindings.ts
+cargo test -- --ignored               # live tests against your real accounts
 ```
 
 App data lives in `~/Library/Application Support/dev.local.aidesktopcopilot/`.
