@@ -57,6 +57,11 @@ export function SettingsPage() {
             }
           />
           <Row
+            label="Space to record"
+            hint="Press Space to start or stop recording while the copilot is focused. Typing and focused controls keep their usual behavior."
+            control={<Switch label="Space to record" checked={settings.spaceToRecord} onChange={(spaceToRecord) => void update({ spaceToRecord })} />}
+          />
+          <Row
             label="Language"
             control={
               <Select compact aria-label="Transcription language" value={settings.transcriptionLanguage} onChange={(event) => {
@@ -241,7 +246,10 @@ function ShortcutSettings() {
                   failure && "border-red-500/60",
                 )}
                 title="Click, then press the new shortcut (Esc cancels)"
-                onClick={() => setRecording(action)}
+                onClick={(event) => {
+                  event.currentTarget.focus();
+                  setRecording(action);
+                }}
                 onKeyDown={(event) => listening && onKeyDown(action, event)}
                 onBlur={() => setRecording(null)}
               >

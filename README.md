@@ -8,7 +8,7 @@ Version 0.1.1 · macOS 26 · Apple silicon · personal use, not distributed.
 
 - **Chat** with Codex (`codex app-server`) or Claude Code (`claude -p`), both locked down to answer-only: no tools, MCP servers, hooks or plugins. You can continue Codex CLI sessions, and the CLI's turns are refreshed in.
 - **Screenshots**: ⌘⇧S captures the display under the pointer, leaving this app's window out, and asks about it.
-- **Audio**: ⌘⇧Space records the microphone, system audio, or both mixed. whisper.cpp transcribes it offline in English, Ukrainian or Polish, and the audio is then deleted.
+- **Audio**: ⌘⇧Space records the microphone, system audio, or both mixed. Enable **Space to record** in Settings to use Space while the copilot is focused and you are outside a text field or control. whisper.cpp transcribes it offline in English, Ukrainian or Polish, and the audio is then deleted.
 - **Context**: read-only project folders (secrets and ignored files are excluded), attached documents (text, code, PDF, DOCX), and reusable profiles with instructions and an FTS5-indexed document library. Every turn lists what it sent.
 - **Window**: pin above other apps on every desktop, opacity, light/dark, menu bar mode, opt-in hiding from screen sharing (⌘⇧H), and editable shortcuts.
 - **Reliability**: turns are saved before sending, and nothing is resent automatically. "Check with Codex/Claude" asks the provider whether an uncertain message arrived.

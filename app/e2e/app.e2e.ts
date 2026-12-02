@@ -155,6 +155,30 @@ test.describe("recording", () => {
     await expect(page.getByText("Listening")).toHaveCount(0);
   });
 
+  test("Space toggles recording only when enabled and outside controls", async ({ page }) => {
+    await open(page, "seed=none&view=settings");
+    const toggle = page.getByRole("switch", { name: "Space to record" });
+    await expect(toggle).toHaveAttribute("aria-checked", "false");
+    await toggle.focus();
+    await page.keyboard.press("Space");
+    await expect(toggle).toHaveAttribute("aria-checked", "true");
+    await page.getByRole("button", { name: "Done" }).click();
+    await input(page).fill("two");
+    await input(page).press("End");
+    await input(page).press("Space");
+    await expect(input(page)).toHaveValue("two ");
+    await page.getByText("What can I help with?").click();
+    await page.keyboard.press("Shift+Space");
+    await expect(page.getByText("Listening")).toHaveCount(0);
+    await page.keyboard.down("Space");
+    await expect(page.getByText("Listening")).toBeVisible();
+    await page.keyboard.down("Space");
+    await page.keyboard.up("Space");
+    await expect(page.getByText("Listening")).toBeVisible();
+    await page.keyboard.press("Space");
+    await expect(page.getByText("Mock answer to: What is a closure in JavaScript?")).toBeVisible();
+  });
+
   test("discarding a recording sends nothing", async ({ page }) => {
     await open(page, "seed=none");
     await page.getByRole("button", { name: "Record and transcribe (⌘⇧Space)" }).click();

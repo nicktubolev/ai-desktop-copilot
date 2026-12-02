@@ -71,7 +71,7 @@ export const PROVIDER_KINDS = ["codex","claude","fixture"] as const;
 
 export const RECORDING_SOURCES = ["both","system","microphone"] as const;
 
-export const SPEECH_MODELS = ["base","medium"] as const;
+export const SPEECH_MODELS = ["tiny","base","small","medium"] as const;
 
 export const THEMES = ["system","light","dark"] as const;
 
@@ -226,6 +226,7 @@ export type Settings = {
 	/**  Sends a screenshot to the provider right after capture instead of leaving it as a draft. */
 	autoSubmitScreenshots: boolean,
 	recordingSource: RecordingSource,
+	spaceToRecord: boolean,
 	transcriptionLanguage: TranscriptionLanguage,
 	speechModel: SpeechModel,
 	/**  Names and terms likely to be said, given to whisper as a hint. */
@@ -264,11 +265,7 @@ export type ShortcutTriggered = {
 };
 
 /**  Whisper model, each downloaded explicitly and checked against its published size and SHA-256. */
-export type SpeechModel = 
-/**  Fast; good for clear speech. */
-"base" | 
-/**  More accurate, especially for Ukrainian and Polish, but several times slower. */
-"medium";
+export type SpeechModel = "tiny" | "base" | "small" | "medium";
 
 export type SpeechStatus = {
 	whisperInstalled: boolean,

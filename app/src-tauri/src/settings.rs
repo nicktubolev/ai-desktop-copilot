@@ -18,6 +18,7 @@ pub struct Settings {
     /// Sends a screenshot to the provider right after capture instead of leaving it as a draft.
     pub auto_submit_screenshots: bool,
     pub recording_source: RecordingSource,
+    pub space_to_record: bool,
     pub transcription_language: TranscriptionLanguage,
     pub speech_model: SpeechModel,
     /// Names and terms likely to be said, given to whisper as a hint.
@@ -54,6 +55,7 @@ impl Default for Settings {
             hide_from_screen_sharing: false,
             auto_submit_screenshots: true,
             recording_source: RecordingSource::Both,
+            space_to_record: false,
             transcription_language: TranscriptionLanguage::Auto,
             speech_model: SpeechModel::Base,
             transcription_vocabulary: String::new(),
@@ -102,21 +104,33 @@ pub fn apply(app: &AppHandle, settings: &Settings) {
     }
 }
 
-pub async fn save(app: &AppHandle, mut settings: Settings) -> AppResult<Settings> {
+static SAVE_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+pub async fn toggle_screen_share_hiding(app: &AppHandle) -> AppResult<Settings> {
+    let _guard = SAVE_LOCK.lock().await;
+    let mut settings = app.state::<Turns>().store().settings().await?;
+    settings.hide_from_screen_sharing = !settings.hide_from_screen_sharing;
+    save(app, settings).await
+}
+
+async fn save(app: &AppHandle, mut settings: Settings) -> AppResult<Settings> {
     settings.shortcuts = shortcuts::effective(&settings.shortcuts);
     settings.window_opacity = settings.window_opacity.clamp(MIN_WINDOW_OPACITY, 100);
     settings.transcription_vocabulary = settings.transcription_vocabulary.chars().take(MAX_VOCABULARY_CHARS).collect();
     shortcuts::validate(&settings.shortcuts).map_err(AppError::InvalidInput)?;
     let store = app.state::<Turns>().store().clone();
     let previous = store.settings().await?;
-    store.save_settings(&settings).await?;
+    let change = (previous.shortcuts != settings.shortcuts)
+        .then(|| shortcuts::ShortcutChange::reserve(app, &settings.shortcuts))
+        .transpose().map_err(AppError::InvalidInput)?;
+    if let Err(error) = store.save_settings(&settings).await {
+        if let Some(change) = change { change.cancel(app); }
+        return Err(error);
+    }
+    if let Some(change) = change { change.commit(app); }
     apply(app, &settings);
     if previous.menu_bar_only != settings.menu_bar_only {
         apply_dock_visibility(app, settings.menu_bar_only);
-    }
-    // Only on change: the screen-share shortcut saves settings from inside its own handler.
-    if previous.shortcuts != settings.shortcuts {
-        shortcuts::register(app, &settings.shortcuts);
     }
     let _ = settings.clone().emit(app);
     Ok(settings)
@@ -131,5 +145,6 @@ pub async fn get_settings(turns: State<'_, Turns>) -> AppResult<Settings> {
 #[tauri::command]
 #[specta::specta]
 pub async fn update_settings(app: AppHandle, settings: Settings) -> AppResult<Settings> {
+    let _guard = SAVE_LOCK.lock().await;
     save(&app, settings).await
 }

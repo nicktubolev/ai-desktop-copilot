@@ -6,8 +6,7 @@ use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut,
 use tauri_specta::Event;
 
 use crate::{
-    settings::{self, Settings},
-    turns::Turns,
+    settings,
 };
 
 pub const MAIN_WINDOW: &str = "main";
@@ -114,22 +113,89 @@ pub fn validate(bindings: &[ShortcutBinding]) -> Result<(), String> {
     Ok(())
 }
 
-/// Replaces every app shortcut with `bindings`; failures are kept for `shortcut_status`.
+/// Look up the action at keypress time so two actions can exchange registered keys.
+fn bind(app: &AppHandle, accelerator: &str) -> Result<(), String> {
+    app.global_shortcut().on_shortcut(accelerator, |app, key, event| {
+        if event.state() != ShortcutState::Pressed {
+            return;
+        }
+        let registry = app.state::<ShortcutRegistry>();
+        let action = registry.0.lock().expect("shortcut registry poisoned").iter()
+            .find(|status| status.error.is_none() && parse(&status.accelerator) == Ok((key.mods, key.key)))
+            .map(|status| status.action);
+        if let Some(action) = action {
+            perform(app, action);
+        }
+    }).map_err(|e| format!("macOS refused {accelerator}: {e}"))
+}
+
 pub fn register(app: &AppHandle, bindings: &[ShortcutBinding]) {
-    let shortcuts = app.global_shortcut();
-    let _ = shortcuts.unregister_all();
-    let statuses = effective(bindings)
-        .into_iter()
-        .map(|ShortcutBinding { action, accelerator }| {
-            let registered = shortcuts.on_shortcut(accelerator.as_str(), move |app, _, event| {
-                if event.state() == ShortcutState::Pressed {
-                    perform(app, action);
-                }
-            });
-            ShortcutStatus { action, accelerator, error: registered.err().map(|e| e.to_string()) }
-        })
-        .collect();
+    let statuses = effective(bindings).into_iter().map(|binding| {
+        let error = bind(app, &binding.accelerator).err();
+        ShortcutStatus { action: binding.action, accelerator: binding.accelerator, error }
+    }).collect();
     *app.state::<ShortcutRegistry>().0.lock().expect("shortcut registry poisoned") = statuses;
+}
+
+pub struct ShortcutChange {
+    statuses: Vec<ShortcutStatus>,
+    added: Vec<String>,
+    removed: Vec<String>,
+}
+
+impl ShortcutChange {
+    /// Reserve replacements before releasing any working key. A rejected batch only releases its additions.
+    fn prepare(
+        previous: &[ShortcutStatus],
+        bindings: &[ShortcutBinding],
+        mut reserve: impl FnMut(&str) -> Result<(), String>,
+        mut release: impl FnMut(&str),
+    ) -> Result<Self, String> {
+        let mut added = Vec::<String>::new();
+        let mut statuses = Vec::new();
+        for binding in bindings {
+            let key = parse(&binding.accelerator);
+            let existing = previous.iter().find(|old| {
+                parse(&old.accelerator) == key && (old.error.is_none() || old.action == binding.action)
+            });
+            if existing.is_none() {
+                if let Err(error) = reserve(&binding.accelerator) {
+                    for key in &added { release(key); }
+                    return Err(error);
+                }
+                added.push(binding.accelerator.clone());
+            }
+            statuses.push(ShortcutStatus {
+                action: binding.action,
+                accelerator: binding.accelerator.clone(),
+                error: existing.and_then(|old| old.error.clone()),
+            });
+        }
+        let removed = previous.iter()
+            .filter(|old| old.error.is_none() && !bindings.iter().any(|new| parse(&old.accelerator) == parse(&new.accelerator)))
+            .map(|old| old.accelerator.clone()).collect();
+        Ok(Self { statuses, added, removed })
+    }
+
+    pub fn reserve(app: &AppHandle, bindings: &[ShortcutBinding]) -> Result<Self, String> {
+        let previous = shortcut_status(app.state());
+        Self::prepare(&previous, bindings, |key| bind(app, key), |key| release(app, key))
+    }
+
+    pub fn cancel(self, app: &AppHandle) {
+        for key in self.added { release(app, &key); }
+    }
+
+    pub fn commit(self, app: &AppHandle) {
+        *app.state::<ShortcutRegistry>().0.lock().expect("shortcut registry poisoned") = self.statuses;
+        for key in self.removed { release(app, &key); }
+    }
+}
+
+fn release(app: &AppHandle, key: &str) {
+    if let Err(error) = app.global_shortcut().unregister(key) {
+        eprintln!("could not release global shortcut {key}: {error}");
+    }
 }
 
 fn perform(app: &AppHandle, action: ShortcutAction) {
@@ -137,9 +203,7 @@ fn perform(app: &AppHandle, action: ShortcutAction) {
         ShortcutAction::ToggleScreenShareHiding => {
             let app = app.clone();
             tauri::async_runtime::spawn(async move {
-                let current = app.state::<Turns>().store().settings().await.unwrap_or_default();
-                let toggled = Settings { hide_from_screen_sharing: !current.hide_from_screen_sharing, ..current };
-                if let Err(error) = settings::save(&app, toggled).await {
+                if let Err(error) = settings::toggle_screen_share_hiding(&app).await {
                     eprintln!("could not toggle screen-share hiding: {error}");
                 }
             });
@@ -195,6 +259,30 @@ mod tests {
             let error = validate(&with(ShortcutAction::CaptureScreen, accelerator)).unwrap_err();
             assert!(error.contains(reason), "{accelerator}: {error}");
         }
+    }
+
+    #[test]
+    fn failed_batch_releases_only_new_keys_and_swaps_reuse_working_keys() {
+        let mut bindings = default_bindings();
+        let previous: Vec<_> = bindings.iter().map(|b| ShortcutStatus {
+            action: b.action, accelerator: b.accelerator.clone(), error: None,
+        }).collect();
+        let (first, rest) = bindings.split_at_mut(1);
+        std::mem::swap(&mut first[0].accelerator, &mut rest[0].accelerator);
+        let swapped = ShortcutChange::prepare(&previous, &bindings, |_| panic!("already reserved"), |_| panic!("still needed")).unwrap();
+        assert!(swapped.removed.is_empty());
+        assert_eq!(swapped.statuses[0].accelerator, previous[1].accelerator);
+        assert_eq!(swapped.statuses[0].action, previous[0].action);
+
+        bindings[0].accelerator = "Alt+KeyK".into();
+        bindings[1].accelerator = "Alt+KeyL".into();
+        let mut released = Vec::new();
+        let rejected = ShortcutChange::prepare(&previous, &bindings, |key| {
+            if key == "Alt+KeyL" { return Err("occupied".into()); }
+            Ok(())
+        }, |key| released.push(key.to_owned()));
+        assert_eq!(rejected.err().as_deref(), Some("occupied"));
+        assert_eq!(released, ["Alt+KeyK"]);
     }
 
     #[test]

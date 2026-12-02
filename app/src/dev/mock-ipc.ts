@@ -58,6 +58,7 @@ const defaultSettings: Settings = {
   transcriptionVocabulary: "",
   autoSubmitTranscripts: true,
   recordingCapSeconds: 300,
+  spaceToRecord: false,
   alwaysOnTop: true,
   theme: "system",
   windowOpacity: 80,

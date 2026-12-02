@@ -16,32 +16,38 @@ pub const MAX_VOCABULARY_CHARS: usize = 400;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub enum SpeechModel {
-    /// Fast; good for clear speech.
+    Tiny,
     Base,
-    /// More accurate, especially for Ukrainian and Polish, but several times slower.
+    Small,
     Medium,
 }
 
 impl SpeechModel {
-    pub const ALL: [Self; 2] = [Self::Base, Self::Medium];
+    pub const ALL: [Self; 4] = [Self::Tiny, Self::Base, Self::Small, Self::Medium];
 
     fn file(self) -> &'static str {
         match self {
+            Self::Tiny => "ggml-tiny.bin",
             Self::Base => "ggml-base.bin",
+            Self::Small => "ggml-small.bin",
             Self::Medium => "ggml-medium.bin",
         }
     }
 
     fn size(self) -> u64 {
         match self {
+            Self::Tiny => 77_691_713,
             Self::Base => 147_951_465,
+            Self::Small => 487_601_967,
             Self::Medium => 1_533_763_059,
         }
     }
 
     fn sha256(self) -> &'static str {
         match self {
+            Self::Tiny => "be07e048e1e599ad46341c8d2a135645097a538221678b7acdd1b1919c6e1b21",
             Self::Base => "60ed5bc3dd14eea856493d334349b405782ddcaf0028d4b5df4088345fba2efe",
+            Self::Small => "1be3a9b2063867b937e64e2ec7483364a79917e157fa98c5d94b5c1fffea987b",
             Self::Medium => "6c14d5adee5f86394037b4e4e8b59f1673b6cee10e3cf0b11bbdbee79c156208",
         }
     }

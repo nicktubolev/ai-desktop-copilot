@@ -69,6 +69,15 @@ function useShortcuts() {
         useChat.setState({ error: `Some global shortcuts could not be registered: ${list}` });
       }
     });
+    function onSpace(event: KeyboardEvent) {
+      if (event.key !== " " || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+      if (event.defaultPrevented || event.isComposing || !useSettings.getState().settings?.spaceToRecord) return;
+      const target = event.target;
+      if (target instanceof Element && target.closest("input, textarea, select, button, a[href], summary, [contenteditable], [role='textbox'], [role='switch'], [role='button'], [role='dialog'], dialog")) return;
+      event.preventDefault();
+      if (!event.repeat) void useRecording.getState().toggle();
+    }
+    window.addEventListener("keydown", onSpace);
     const unlisten = events.shortcutTriggered.listen(({ payload }) => {
       const chat = useChat.getState();
       switch (payload.action) {
@@ -96,6 +105,7 @@ function useShortcuts() {
       }
     });
     return () => {
+      window.removeEventListener("keydown", onSpace);
       void unlisten.then((stop) => stop());
     };
   }, []);

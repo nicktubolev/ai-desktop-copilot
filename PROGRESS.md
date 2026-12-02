@@ -325,6 +325,24 @@ Probe: Tauri 2 app bundle (`CopilotProbe.app`, 4 MB) linking a Swift static libr
   - Not changed: the Swift audio callback writes to disk inside its lock. This is a possible dropout risk, not a traced bug.
 - Checks: `cargo test` 54 passed; Vitest 6; Playwright 27; typecheck clean; the production bundle contains no mock code. Release 0.1.1 is installed in /Applications and tagged `v0.1.1`.
 
+## Shortcut and speech model review (2026-11-28, macOS 26.4.1)
+
+- FR-02: settings changes reserve new global shortcuts before saving. A refused replacement releases only keys acquired for that change. Existing keys can swap actions, and the active mapping changes after the settings write succeeds. A focused Rust test exercises a swap and a refusal partway through a batch. Native conflict and keypress testing from another app remains open.
+- FR-05: Settings offers multilingual tiny, base (default), small and medium. Tiny and small were downloaded to temporary storage, verified against the upstream Git LFS sizes and SHA-256 values, and used with whisper-cli on the synthetic English fixture. Both recovered the time and project name.
+- Verification: 55 Rust tests, 6 Vitest tests, 27 Playwright tests with mock IPC, TypeScript typecheck and the separate offline Ukrainian fixture passed. Live provider tests and a signed release rebuild were not run for these changes.
+
+## Native UI retest (2026-11-28, macOS 26.4.1)
+
+- Built the current checkout with the local signing identity and a separate bundle identifier (`local.copilot.ui-test`). In Settings, Tiny displayed 78 MB and Small displayed 488 MB. Small persisted after quitting and relaunching the test app.
+- Clicking a shortcut showed “Press keys…” but WKWebView kept focus on the page. The recorder now explicitly focuses its button. Rebuilt and verified through the native UI that clicking the recorder and pressing Control–Option–Shift–J updates the binding. A subsequent bare K produced a validation error and preserved the J binding. The focused Playwright rebinding test passed.
+- Open FR-02 finding: a separate Carbon fixture successfully held Command–Shift–H exclusively, yet Restore defaults showed that binding as accepted with no conflict warning. The app’s shortcut dependency registers with nonexclusive flags. A registration success is insufficient evidence that the shortcut can fire. The test fixture was released.
+- Pressing the rebound combination through computer control targeted at Calculator did not toggle the test app’s setting. Physical cross-app key delivery remains unverified. Quit the isolated test app after the run.
+
+## Optional Space recording shortcut (2026-11-28)
+
+- Added **Settings → Recording and transcription → Space to record**, initially off, including for existing settings. Plain Space in the focused copilot toggles the same recorder as the global shortcut. Modified keys, key repeats, text entry and focused controls retain their existing behavior.
+- Verified with 28 Playwright tests using mock IPC and 55 Rust tests. The production TypeScript and signed macOS builds passed, and the release bundle passed strict signature verification. A live microphone recording with this shortcut was not run.
+
 ## Assessment of the requirements
 
 The spec is careful about authorization, data boundaries and delivery semantics, and those parts hold up. Changes proposed (applied to SPEC/PLAN where marked):
