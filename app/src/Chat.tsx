@@ -5,7 +5,7 @@ import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import type { Attachment, Message, TurnAttempt, TurnState } from "./bindings";
 import { useChat } from "./chat-store";
-import { providerLabel } from "./labels";
+import { cliLabel, providerLabel } from "./labels";
 import { ConversationProfilePicker } from "./Profiles";
 import { useSettings } from "./settings-store";
 import { Banner, cx, Kbd, Select, TextAction } from "./ui";
@@ -30,6 +30,7 @@ export function Conversation() {
 
   if (!detail || detail.messages.length === 0) return <EmptyState />;
 
+  const cli = cliLabel[detail.conversation.provider];
   const attemptByUserMessage = new Map(detail.attempts.map((attempt) => [attempt.userMessageId, attempt]));
   const attachmentsByMessage = Map.groupBy(
     detail.attachments.filter((attachment) => attachment.messageId !== null),
@@ -42,9 +43,9 @@ export function Conversation() {
         <div className="flex flex-wrap items-center gap-1.5">
           <ProjectPicker projectId={detail.conversation.projectId} />
           <ConversationProfilePicker profileId={detail.conversation.profileId} />
-          {detail.conversation.provider === "codex" && (
-            <TextAction className="flex items-center gap-1 text-zinc-500" title="Add turns made in the Codex CLI to this conversation" onClick={() => void refreshFromProvider()}>
-              <RefreshCw size={12} /> Refresh from Codex
+          {cli && (
+            <TextAction className="flex items-center gap-1 text-zinc-500" title={`Add turns made in ${cli} to this conversation`} onClick={() => void refreshFromProvider()}>
+              <RefreshCw size={12} /> Refresh from {cli}
             </TextAction>
           )}
         </div>
@@ -54,6 +55,7 @@ export function Conversation() {
             message={message}
             attempt={attemptByUserMessage.get(message.id)}
             attachments={attachmentsByMessage.get(message.id) ?? []}
+            cli={cli}
           />
         ))}
         {streamingHere && <Answer content={streamingHere.text} streaming />}
@@ -122,9 +124,9 @@ function ProjectPicker({ projectId }: { projectId: string | null }) {
   );
 }
 
-type MessageViewProps = { message: Message; attempt: TurnAttempt | undefined; attachments: Attachment[] };
+type MessageViewProps = { message: Message; attempt: TurnAttempt | undefined; attachments: Attachment[]; cli: string | undefined };
 
-function MessageView({ message, attempt, attachments }: MessageViewProps) {
+function MessageView({ message, attempt, attachments, cli }: MessageViewProps) {
   const submit = useChat((s) => s.submit);
   const reconcile = useChat((s) => s.reconcile);
   const notice = attempt && stateNotice[attempt.state];
@@ -140,7 +142,7 @@ function MessageView({ message, attempt, attachments }: MessageViewProps) {
       ) : (
         <Answer content={message.content} />
       )}
-      {message.providerTurnId !== null && <Meta>From the Codex CLI</Meta>}
+      {message.providerTurnId !== null && <Meta>From {cli ?? "the provider's own client"}</Meta>}
       {attempt && attempt.contextReferences.length > 0 && (
         <Meta>
           <FileText size={11} className="inline" /> Sent context: {attempt.contextReferences.map((r) => `${r.path}:${r.startLine}-${r.endLine}`).join(", ")}
@@ -274,11 +276,13 @@ export function ExternalActivityBanner() {
   const sendHeldAnyway = useChat((s) => s.sendHeldAnyway);
   const dismiss = useChat((s) => s.dismissExternalWarning);
   const refreshFromProvider = useChat((s) => s.refreshFromProvider);
+  const provider = useChat((s) => s.detail?.conversation.provider);
   if (!warning) return null;
+  const cli = (provider && cliLabel[provider]) ?? "another client";
   const running = warning.activity.kind === "running";
   const message = running
-    ? "Codex is answering in another client right now. Sending now may interleave the two conversations."
-    : `${warning.activity.kind === "newTurns" ? warning.activity.count : 0} turn(s) were added in the Codex CLI since this conversation last saw the session.`;
+    ? `${cli} is answering in this session right now. Sending now may interleave the two conversations.`
+    : `${warning.activity.kind === "newTurns" ? warning.activity.count : 0} turn(s) were added in ${cli} since this conversation last saw the session.`;
   return (
     <Banner
       tone="warning"

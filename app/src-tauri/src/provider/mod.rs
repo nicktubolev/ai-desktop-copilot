@@ -67,14 +67,14 @@ pub struct TurnInput<'a> {
 
 pub struct Providers {
     codex: codex::CodexProvider,
-    claude: claude::ClaudeProvider,
+    claude: std::sync::Arc<claude::ClaudeProvider>,
 }
 
 impl Providers {
     pub fn new(data_dir: PathBuf) -> Self {
         Self {
             codex: codex::CodexProvider::new(data_dir.join("codex-workspace")),
-            claude: claude::ClaudeProvider::new(data_dir.join("claude-workspace")),
+            claude: std::sync::Arc::new(claude::ClaudeProvider::new(data_dir.join("claude-workspace"))),
         }
     }
 
@@ -133,28 +133,30 @@ impl Providers {
         session: &str,
         client_message_id: &str,
     ) -> Result<Option<Delivery>, ProviderError> {
-        match provider {
-            ProviderKind::Codex => {
-                let turns = self.codex.connection().await?.read_turns(session).await?;
-                Ok(Some(Delivery::of(&turns, client_message_id)))
-            }
-            ProviderKind::Claude => Ok(claude::find_delivery(session, client_message_id)),
-            ProviderKind::Fixture => Ok(None),
-        }
+        let history = self.read_history(provider, session).await?;
+        Ok(history.map(|turns| Delivery::of(&turns, client_message_id)))
     }
 
     /// The session's turns as the provider recorded them; `None` when the provider cannot read history.
     pub async fn read_history(&self, provider: ProviderKind, session: &str) -> Result<Option<Vec<ProviderTurn>>, ProviderError> {
         match provider {
             ProviderKind::Codex => Ok(Some(self.codex.connection().await?.read_turns(session).await?)),
-            ProviderKind::Fixture | ProviderKind::Claude => Ok(None),
+            ProviderKind::Claude => {
+                let session = session.to_owned();
+                tokio::task::spawn_blocking(move || claude::read_turns(&session)).await.map_err(|e| ProviderError::Failed(e.to_string()))
+            }
+            ProviderKind::Fixture => Ok(None),
         }
     }
 
     pub async fn list_sessions(&self, provider: ProviderKind) -> Result<Vec<ProviderSession>, ProviderError> {
         match provider {
-            ProviderKind::Fixture | ProviderKind::Claude => Ok(Vec::new()),
+            ProviderKind::Fixture => Ok(Vec::new()),
             ProviderKind::Codex => self.codex.connection().await?.list_threads().await,
+            ProviderKind::Claude => {
+                let claude = self.claude.clone();
+                tokio::task::spawn_blocking(move || claude.list_sessions()).await.map_err(|e| ProviderError::Failed(e.to_string()))
+            }
         }
     }
 

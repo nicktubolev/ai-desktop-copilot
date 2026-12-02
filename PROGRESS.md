@@ -343,6 +343,13 @@ Probe: Tauri 2 app bundle (`CopilotProbe.app`, 4 MB) linking a Swift static libr
 - Added **Settings → Recording and transcription → Space to record**, initially off, including for existing settings. Plain Space in the focused copilot toggles the same recorder as the global shortcut. Modified keys, key repeats, text entry and focused controls retain their existing behavior.
 - Verified with 28 Playwright tests using mock IPC and 55 Rust tests. The production TypeScript and signed macOS builds passed, and the release bundle passed strict signature verification. A live microphone recording with this shortcut was not run.
 
+## Continue Claude Code sessions, release 0.2.0 (2026-12-02)
+
+- "Continue a Claude Code session…" lists sessions created in Claude Code itself, newest first, from its transcripts in `~/.claude/projects`. Each entry shows its custom title or first prompt and its folder. Sessions the app ran in its own workspace are left out. The transcript format is undocumented, so the reader (`provider/claude/transcript.rs`) only reads, tolerates unknown records, and scans the first 400 lines per file for the list.
+- Claude Code resumes a session only from the folder it ran in, so a continued session's turns run with that folder as the working directory. The lockdown flags (no tools, MCP, settings or slash commands) still apply. New sessions still run in the app's workspace.
+- Claude conversations now get the same per-provider features Codex had: history is copied in when a session is continued, Refresh from Claude Code, the "turns added elsewhere" warning, and Check with Claude, all backed by one transcript parser (typed prompts only; tool results, meta, side-chain and command records are skipped). Labels name the right CLI.
+- Checks run: `cargo test` 57 passed (history parsing, listing order, titles, folders, own-session exclusion); Playwright 29 (adds continuing a Claude Code session); a new live test creates a session with the real `claude` CLI in its own folder, then the app lists it, resumes it from a different workspace and recalls its synthetic fact, and finds its own turn in the history by client ID. The test session was deleted. Release 0.2.0 is installed in /Applications.
+
 ## Assessment of the requirements
 
 The spec is careful about authorization, data boundaries and delivery semantics, and those parts hold up. Changes proposed (applied to SPEC/PLAN where marked):

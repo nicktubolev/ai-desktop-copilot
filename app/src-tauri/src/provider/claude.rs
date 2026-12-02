@@ -13,8 +13,13 @@ use tokio::{
 };
 use tokio_util::sync::CancellationToken;
 
-use super::{Delivery, ProviderError, ProviderOutcome, TurnInput};
-use crate::model::ProviderModel;
+use super::{ProviderError, ProviderOutcome, ProviderTurn, TurnInput};
+use crate::model::{ProviderModel, ProviderSession};
+
+mod transcript;
+
+/// Sessions shown in the picker.
+const SESSION_LIST_LIMIT: usize = 50;
 
 
 /// Replaces Claude Code's default prompt, whose memory instructions otherwise make the model write fake tool calls.
@@ -50,6 +55,20 @@ impl ClaudeProvider {
             .ok_or_else(|| ProviderError::Failed("Claude Code CLI not found. Install it and sign in with `claude`, then retry.".into()))
     }
 
+    /// Sessions created in Claude Code itself, newest first; this app's own sessions are left out.
+    pub fn list_sessions(&self) -> Vec<ProviderSession> {
+        let Some(projects) = transcript::projects_dir() else { return Vec::new() };
+        transcript::list_sessions(&projects, &self.workspace, SESSION_LIST_LIMIT)
+    }
+
+    /// Claude Code resumes a session only from the folder it ran in; new sessions run in the app's own folder.
+    fn working_dir(&self, session_id: &str, new_session: bool) -> PathBuf {
+        if new_session {
+            return self.workspace.clone();
+        }
+        transcript::session_cwd(session_id).filter(|dir| dir.is_dir()).unwrap_or_else(|| self.workspace.clone())
+    }
+
     pub fn models(&self) -> Vec<ProviderModel> {
         MODEL_ALIASES
             .iter()
@@ -77,7 +96,7 @@ impl ClaudeProvider {
             command.args(["--model", model]);
         }
         let mut child = command
-            .current_dir(&self.workspace)
+            .current_dir(self.working_dir(session_id, input.new_session))
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
@@ -155,42 +174,16 @@ impl ClaudeProvider {
 /// Reads Claude Code's own transcript of `session_id` (never written by this app) to learn whether the message
 /// sent with `client_message_id` as its `uuid` arrived. `None` when no transcript is found; the format is
 /// undocumented, so this is best effort.
-pub fn find_delivery(session_id: &str, client_message_id: &str) -> Option<Delivery> {
-    let text = std::fs::read_to_string(transcript(&projects_dir()?, session_id)?).ok()?;
-    Some(delivery_in_transcript(&text, client_message_id))
-}
-
 /// Whether Claude Code has created `session_id`. A session ID is chosen before the first turn, and a first turn that
 /// fails before Claude starts leaves no transcript, so the next turn must create the session instead of resuming it.
 pub fn session_started(session_id: &str) -> bool {
-    projects_dir().is_some_and(|projects| transcript(&projects, session_id).is_some())
+    transcript::projects_dir().is_some_and(|projects| transcript::transcript(&projects, session_id).is_some())
 }
 
-fn projects_dir() -> Option<PathBuf> {
-    Some(PathBuf::from(std::env::var_os("HOME")?).join(".claude/projects"))
-}
-
-fn transcript(projects: &Path, session_id: &str) -> Option<PathBuf> {
-    std::fs::read_dir(projects).ok()?.flatten().map(|dir| dir.path().join(format!("{session_id}.jsonl"))).find(|path| path.is_file())
-}
-
-fn delivery_in_transcript(transcript: &str, client_message_id: &str) -> Delivery {
-    let records: Vec<Value> = transcript.lines().filter_map(|line| serde_json::from_str(line).ok()).collect();
-    let Some(sent) = records.iter().position(|r| r["type"] == "user" && r["uuid"] == client_message_id) else {
-        return Delivery::NotReceived;
-    };
-    // The reply runs until the next prompt; tool results are also `user` records but carry no text prompt.
-    let is_prompt = |r: &Value| r["type"] == "user" && r["message"]["content"].as_array().is_some_and(|c| c.iter().any(|b| b["type"] == "text"));
-    let turn = records[sent + 1..].iter().take_while(|r| !is_prompt(r));
-    let replies: Vec<&Value> = turn.filter(|r| r["type"] == "assistant").collect();
-    let text: Vec<&str> = replies
-        .iter()
-        .flat_map(|r| r["message"]["content"].as_array().map(Vec::as_slice).unwrap_or_default())
-        .filter(|block| block["type"] == "text")
-        .filter_map(|block| block["text"].as_str())
-        .collect();
-    let finished = replies.last().is_some_and(|r| r["message"]["stop_reason"] == "end_turn");
-    Delivery::Received { reply: text.join(""), finished }
+/// The session's turns from Claude Code's transcript; `None` when there is no transcript.
+pub fn read_turns(session_id: &str) -> Option<Vec<ProviderTurn>> {
+    let path = transcript::transcript(&transcript::projects_dir()?, session_id)?;
+    Some(transcript::parse_turns(&std::fs::read_to_string(path).ok()?))
 }
 
 fn lockdown_violation(init: &Value) -> Option<String> {

@@ -2,7 +2,7 @@ import { MessageSquare, Plus, RotateCcw, Settings, Trash, UserRound, X } from "l
 import { useState } from "react";
 import { PROVIDER_KINDS, type Conversation } from "./bindings";
 import { useChat } from "./chat-store";
-import { providerLabel } from "./labels";
+import { cliLabel, providerLabel } from "./labels";
 import { NewConversationProfile } from "./Profiles";
 import { cx, IconButton, Select, TextAction } from "./ui";
 import { useView } from "./view-store";
@@ -61,9 +61,9 @@ export function Sidebar() {
               </Select>
             )}
           </div>
-          {provider === "codex" && (
+          {cliLabel[provider] && (
             <TextAction className="flex w-full items-center justify-start gap-1.5 text-left text-blue-600 dark:text-blue-300" onClick={() => void loadSessions()}>
-              <RotateCcw size={12} className="shrink-0" /> Continue a CLI session…
+              <RotateCcw size={12} className="shrink-0" /> Continue a {cliLabel[provider]} session…
             </TextAction>
           )}
         </div>

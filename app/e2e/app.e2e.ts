@@ -107,10 +107,21 @@ test.describe("sidebar", () => {
 
   test("continuing a CLI session imports it as a conversation", async ({ page }) => {
     await open(page, "sidebar=1");
-    await page.getByRole("button", { name: /Continue a CLI session/ }).click();
+    await page.getByRole("button", { name: "Continue a Codex CLI session…" }).click();
     await page.getByRole("button", { name: /Fix the parser/ }).click();
     await expect(page.locator("header").getByText("Fix the parser")).toBeVisible();
   });
+});
+
+test("a Claude Code session can be continued", async ({ page }) => {
+  await open(page, "sidebar=1");
+  await page.getByLabel("Provider for new conversations").selectOption("claude");
+  await page.getByRole("button", { name: "Continue a Claude Code session…" }).click();
+  await page.getByRole("button", { name: /Release planning/ }).click();
+  await expect(page.locator("header").getByText("Release planning")).toBeVisible();
+  await expect(page.getByText("Earlier answer from the CLI")).toBeVisible();
+  await expect(page.getByText("From Claude Code").first()).toBeVisible();
+  await expect(page.getByRole("button", { name: /Refresh from Claude Code/ })).toBeVisible();
 });
 
 test.describe("attachments", () => {
@@ -255,7 +266,7 @@ test.describe("warnings", () => {
     await mockDb(page, { external: { kind: "newTurns", count: 2 } });
     await input(page).fill("Next question");
     await input(page).press("Enter");
-    await expect(page.getByText(/2 turn\(s\) were added in the Codex CLI/)).toBeVisible();
+    await expect(page.getByText(/2 turn\(s\) were added in Codex CLI/)).toBeVisible();
     await expect(page.getByText("Mock answer to: Next question")).toHaveCount(0);
     await page.getByRole("button", { name: "Send anyway" }).click();
     await expect(page.getByText("Mock answer to: Next question")).toBeVisible();

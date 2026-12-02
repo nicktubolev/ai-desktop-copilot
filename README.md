@@ -2,11 +2,11 @@
 
 A personal macOS copilot that floats over your work. Ask questions by typing, by capturing the screen, or by recording what you hear. Audio is transcribed on your Mac and only the transcript is sent. Answers come from Codex or Claude Code, signed in with your own accounts.
 
-Version 0.1.1 · macOS 26 · Apple silicon · personal use, not distributed.
+Version 0.2.0 · macOS 26 · Apple silicon · personal use, not distributed.
 
 ## What it does
 
-- **Chat** with Codex (`codex app-server`) or Claude Code (`claude -p`), both locked down to answer-only: no tools, MCP servers, hooks or plugins. You can continue Codex CLI sessions, and the CLI's turns are refreshed in.
+- **Chat** with Codex (`codex app-server`) or Claude Code (`claude -p`), both locked down to answer-only: no tools, MCP servers, hooks or plugins. You can continue sessions started in the Codex CLI or Claude Code, and turns made there are refreshed in.
 - **Screenshots**: ⌘⇧S captures the display under the pointer, leaving this app's window out, and asks about it.
 - **Audio**: ⌘⇧Space records the microphone, system audio, or both mixed. Enable **Space to record** in Settings to use Space while the copilot is focused and you are outside a text field or control. whisper.cpp transcribes it offline in English, Ukrainian or Polish, and the audio is then deleted.
 - **Context**: read-only project folders (secrets and ignored files are excluded), attached documents (text, code, PDF, DOCX), and reusable profiles with instructions and an FTS5-indexed document library. Every turn lists what it sent.

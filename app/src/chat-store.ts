@@ -17,6 +17,7 @@ import {
   type ProviderSession,
   type TurnEvent,
 } from "./bindings";
+import { cliLabel } from "./labels";
 import { reduceStreaming, type Streaming } from "./streaming";
 
 type ChatState = {
@@ -252,7 +253,7 @@ export const useChat = create<ChatState>()((set, get) => {
       const conversationId = pinnedConversationId ?? get().detail?.conversation.id;
       if (!conversationId) return false;
       const provider = get().conversations.find((conversation) => conversation.id === conversationId)?.provider;
-      if (provider === "codex") {
+      if (provider && cliLabel[provider]) {
         // Best effort: if the check itself fails, the send reports the real problem.
         const activity = await commands.checkExternalActivity(conversationId).catch(() => null);
         if (activity && activity.kind !== "none") {

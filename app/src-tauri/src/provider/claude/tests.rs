@@ -2,6 +2,7 @@
 use std::os::unix::fs::PermissionsExt;
 
 use super::*;
+use crate::provider::Delivery;
 
 const INIT: &str = r#"{"type":"system","subtype":"init","session_id":"s","tools":[],"mcp_servers":[]}"#;
 const DELTA: &str = r#"{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"Hi"}}}"#;
@@ -123,11 +124,13 @@ async fn live_claude_new_session_then_resume() {
     println!("LIVE_CLAUDE_WORKSPACE {}", workspace.canonicalize().unwrap().display());
     assert_eq!(outcome, Ok(ProviderOutcome::Completed));
     assert!(reply.contains("OPAL-MANTIS-27"), "reply was {reply:?}");
-    let Some(Delivery::Received { reply: recorded, finished: true }) = find_delivery(&session, &second_id) else {
+    let turns = read_turns(&session).expect("the session has a transcript");
+    let Delivery::Received { reply: recorded, finished: true } = Delivery::of(&turns, &second_id) else {
         panic!("the delivered turn was not found in the transcript by its client uuid");
     };
     assert!(recorded.contains("OPAL-MANTIS-27"));
-    assert_eq!(find_delivery(&session, "never-sent"), Some(Delivery::NotReceived));
+    assert_eq!(Delivery::of(&turns, "never-sent"), Delivery::NotReceived);
+    assert_eq!(transcript::session_cwd(&session), Some(workspace.canonicalize().unwrap()));
 }
 
 #[test]
@@ -144,17 +147,96 @@ fn delivery_is_read_from_the_transcript_by_the_client_uuid() {
     ]
     .join("\n");
 
-    assert_eq!(delivery_in_transcript(&transcript, "done"), Delivery::Received { reply: "Red\nBlue".into(), finished: true });
-    assert_eq!(delivery_in_transcript(&transcript, "cut"), Delivery::Received { reply: "Parti".into(), finished: false });
-    assert_eq!(delivery_in_transcript(&transcript, "lost"), Delivery::NotReceived);
+    let turns = transcript::parse_turns(&transcript);
+    assert_eq!(Delivery::of(&turns, "done"), Delivery::Received { reply: "Red\nBlue".into(), finished: true });
+    assert_eq!(Delivery::of(&turns, "cut"), Delivery::Received { reply: "Parti".into(), finished: false });
+    assert_eq!(Delivery::of(&turns, "lost"), Delivery::NotReceived);
 }
 
 #[test]
 fn a_session_counts_as_started_only_once_its_transcript_exists() {
     let projects = std::env::temp_dir().join(format!("claude-projects-{}", uuid::Uuid::now_v7()));
     std::fs::create_dir_all(projects.join("-some-workspace")).unwrap();
-    assert!(transcript(&projects, "s1").is_none());
+    assert!(transcript::transcript(&projects, "s1").is_none());
     std::fs::write(projects.join("-some-workspace/s1.jsonl"), "{}\n").unwrap();
-    assert!(transcript(&projects, "s1").is_some());
+    assert!(transcript::transcript(&projects, "s1").is_some());
     std::fs::remove_dir_all(projects).ok();
+}
+
+fn record(value: serde_json::Value) -> String {
+    value.to_string()
+}
+
+#[test]
+fn history_keeps_typed_prompts_and_skips_meta_side_chains_commands_and_tool_results() {
+    let lines = [
+        record(json!({ "type": "user", "uuid": "u1", "cwd": "/repo", "timestamp": "2026-11-13T10:00:00.000Z", "message": { "content": "Explain the parser" } })),
+        record(json!({ "type": "assistant", "message": { "content": [{ "type": "text", "text": "Let me look." }, { "type": "tool_use" }], "stop_reason": "tool_use" } })),
+        record(json!({ "type": "user", "uuid": "t1", "message": { "content": [{ "type": "tool_result", "content": "file text" }] } })),
+        record(json!({ "type": "assistant", "isSidechain": true, "message": { "content": [{ "type": "text", "text": "subagent chatter" }] } })),
+        record(json!({ "type": "assistant", "message": { "content": [{ "type": "text", "text": "It tokenizes first." }], "stop_reason": "end_turn" } })),
+        record(json!({ "type": "user", "uuid": "m1", "isMeta": true, "message": { "content": "Caveat: generated" } })),
+        record(json!({ "type": "user", "uuid": "c1", "message": { "content": "<command-name>/compact</command-name>" } })),
+        record(json!({ "type": "user", "uuid": "u2", "timestamp": "2026-11-13T10:05:00.000Z", "message": { "content": [{ "type": "text", "text": "And errors?" }, { "type": "image" }] } })),
+    ]
+    .join("\n");
+
+    let turns = transcript::parse_turns(&lines);
+
+    let summary: Vec<_> = turns.iter().map(|t| (t.id.as_str(), t.user_text.as_str(), t.reply.as_str(), t.finished)).collect();
+    assert_eq!(summary, [("u1", "Explain the parser", "Let me look.\n\nIt tokenizes first.", true), ("u2", "And errors?\n[image]", "", false)]);
+    assert_eq!(turns[0].started_at_ms, 1_794_564_000_000);
+}
+
+#[test]
+fn the_session_list_is_newest_first_titled_and_leaves_out_the_apps_own_sessions() {
+    let projects = std::env::temp_dir().join(format!("claude-projects-{}", uuid::Uuid::now_v7()));
+    let write = |dir: &str, id: &str, lines: &[String]| {
+        std::fs::create_dir_all(projects.join(dir)).unwrap();
+        std::fs::write(projects.join(dir).join(format!("{id}.jsonl")), lines.join("\n")).unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    };
+    let prompt = |cwd: &str, text: &str| record(json!({ "type": "user", "uuid": "u", "cwd": cwd, "message": { "content": text } }));
+    write("-repo", "older", &[prompt("/repo", "Fix   the\nparser")]);
+    write("-repo", "titled", &[prompt("/repo", "first words"), record(json!({ "type": "custom-title", "customTitle": "Release planning" }))]);
+    write("-app", "own", &[prompt("/app/workspace", "asked from the copilot")]);
+    write("-repo", "empty", &[record(json!({ "type": "queue-operation" }))]);
+
+    let sessions = transcript::list_sessions(&projects, Path::new("/app/workspace"), 10);
+
+    let listed: Vec<_> = sessions.iter().map(|s| (s.id.as_str(), s.title.as_str(), s.cwd.as_str())).collect();
+    assert_eq!(listed, [("titled", "Release planning", "/repo"), ("older", "Fix the parser", "/repo")]);
+    std::fs::remove_dir_all(projects).ok();
+}
+
+#[tokio::test]
+#[ignore = "needs a signed-in Claude Code CLI and network"]
+async fn live_claude_cli_session_is_listed_and_continued_from_its_own_folder() {
+    let cli_folder = std::env::temp_dir().join(format!("copilot-live-claude-cli-{}", uuid::Uuid::now_v7()));
+    std::fs::create_dir_all(&cli_folder).unwrap();
+    let session = uuid::Uuid::now_v7().to_string();
+    let created = std::process::Command::new(std::env::var_os("HOME").map(PathBuf::from).unwrap().join(".local/bin/claude"))
+        .args(["-p", "Remember the synthetic word LIME-ORCA-58. Reply only OK.", "--tools", "", "--model", "haiku", "--session-id", &session])
+        .current_dir(&cli_folder)
+        .output()
+        .unwrap();
+    assert!(created.status.success(), "the CLI could not create the session");
+
+    let app = ClaudeProvider::new(std::env::temp_dir().join("copilot-live-claude-app"));
+    let listed = app.list_sessions();
+    let found = listed.iter().find(|s| s.id == session).expect("the CLI session is listed");
+    assert_eq!(Path::new(&found.cwd).canonicalize().unwrap(), cli_folder.canonicalize().unwrap());
+
+    let client_id = uuid::Uuid::now_v7().to_string();
+    let mut reply = String::new();
+    let input = TurnInput { model: Some("haiku"), prompt: "What was the synthetic word? Reply with it only.", images: &[], client_message_id: &client_id, new_session: false };
+    let outcome = app.run_turn(&session, input, |d| reply.push_str(d), &CancellationToken::new()).await;
+    assert_eq!(outcome, Ok(ProviderOutcome::Completed));
+    assert!(reply.contains("LIME-ORCA-58"), "reply was {reply:?}");
+
+    let turns = read_turns(&session).unwrap();
+    assert_eq!(turns.len(), 2);
+    assert_eq!(turns[1].client_id.as_deref(), Some(client_id.as_str()));
+    println!("LIVE_CLAUDE_CLI_FOLDER {}", cli_folder.canonicalize().unwrap().display());
+    std::fs::remove_dir_all(cli_folder).ok();
 }

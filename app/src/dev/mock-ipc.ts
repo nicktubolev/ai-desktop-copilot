@@ -121,6 +121,7 @@ function seed(): Db {
 }
 
 const db = seed();
+const importedSessions = new Set<string>();
 
 class MockError {
   constructor(
@@ -232,13 +233,27 @@ const handlers: Record<string, (args: Args) => unknown> = {
     return cancel !== undefined;
   },
   reconcile_turn: () => "unsupported",
-  refresh_conversation: () => 0,
+  // Like the backend, copies a continued session's earlier turns in once, marked with their provider turn ID.
+  refresh_conversation: ({ conversationId }) => {
+    const c = conversation(conversationId);
+    const imported = db.messages.some((m) => m.conversationId === c.id && m.providerTurnId !== null);
+    if (imported || !importedSessions.has(c.id)) return 0;
+    const at = Date.now() - 600_000;
+    db.messages.push(
+      { id: id("m"), conversationId: c.id, role: "user", content: "Earlier question from the CLI", providerTurnId: "turn-1", createdAt: at },
+      { id: id("m"), conversationId: c.id, role: "assistant", content: "Earlier answer from the CLI", providerTurnId: "turn-1", createdAt: at + 1 },
+    );
+    return 1;
+  },
   check_external_activity: () => {
     const activity = db.external;
     db.external = { kind: "none" };
     return activity;
   },
-  list_provider_sessions: () => [{ id: "cli-1", title: "Fix the parser", cwd: "/Users/me/repo", updatedAt: now - 3_600_000 }],
+  list_provider_sessions: ({ provider }) =>
+    provider === "claude"
+      ? [{ id: "cc-1", title: "Release planning", cwd: "/Users/me/app", updatedAt: now - 1_800_000 }]
+      : [{ id: "cli-1", title: "Fix the parser", cwd: "/Users/me/repo", updatedAt: now - 3_600_000 }],
   list_models: ({ provider }) =>
     provider === "codex"
       ? [{ id: "gpt-6-luna", displayName: "GPT-6 Luna", isDefault: true, acceptsImages: true }]
@@ -248,6 +263,7 @@ const handlers: Record<string, (args: Args) => unknown> = {
   import_provider_session: ({ provider, title }) => {
     const c = handlers.create_conversation({ provider, model: null }) as Conversation;
     c.title = String(title);
+    importedSessions.add(c.id);
     return c;
   },
   add_project: ({ path }) => {
