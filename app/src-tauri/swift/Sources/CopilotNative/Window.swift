@@ -19,3 +19,23 @@ public func setWindowPinned(address: Int, pinned: Bool) {
         window.collectionBehavior.subtract(overlay)
     }
 }
+
+/// Fades the window's blur material, so a low opacity shows the apps behind instead of a frosted blur.
+/// `address` is the NSWindow pointer; the caller runs this on the main thread.
+@_cdecl("set_window_material_alpha")
+public func setWindowMaterialAlpha(address: Int, alpha: Double) {
+    guard let pointer = UnsafeMutableRawPointer(bitPattern: address) else { return }
+    let window = Unmanaged<NSWindow>.fromOpaque(pointer).takeUnretainedValue()
+    // The blur view is added by the window-effects setup, next to the webview inside the frame view.
+    guard let root = window.contentView?.superview ?? window.contentView else { return }
+    for view in effectViews(in: root) {
+        view.alphaValue = CGFloat(alpha)
+    }
+}
+
+private func effectViews(in view: NSView) -> [NSVisualEffectView] {
+    var found: [NSVisualEffectView] = []
+    if let effect = view as? NSVisualEffectView { found.append(effect) }
+    for child in view.subviews { found += effectViews(in: child) }
+    return found
+}

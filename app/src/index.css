@@ -7,7 +7,7 @@ body,
   height: 100%;
 }
 
-/* The window is transparent over a blurred material; --window-opacity (set from settings) fades only the tint. */
+/* The window is transparent over a blurred material; --window-opacity (set from settings) fades the tint, the backend fades the blur. */
 body {
   @apply text-neutral-900 antialiased dark:text-neutral-100;
   background: rgb(250 250 252 / calc(var(--window-opacity, 1) * 0.85));
@@ -21,4 +21,15 @@ body {
 
 body {
   font-family: ui-sans-serif, system-ui, sans-serif;
+}
+
+/* With little tint and blur left, a soft halo keeps text readable over whatever is behind the window. */
+:root[data-see-through] body {
+  text-shadow: 0 0 4px rgb(255 255 255 / 0.9), 0 0 1px rgb(255 255 255 / 0.9);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root[data-see-through] body {
+    text-shadow: 0 0 4px rgb(0 0 0 / 0.9), 0 0 1px rgb(0 0 0 / 0.9);
+  }
 }

@@ -52,13 +52,17 @@ function useStartup() {
   }, []);
 }
 
-/** The window is transparent; the setting fades only the page's background tint. */
+/** The backend fades the native blur; this fades the page's tint and keeps text legible over what shows through. */
 function useWindowOpacity() {
   const opacity = useSettings((s) => s.settings?.windowOpacity ?? 100);
   useEffect(() => {
-    document.documentElement.style.setProperty("--window-opacity", String(opacity / 100));
+    const root = document.documentElement;
+    root.style.setProperty("--window-opacity", String(opacity / 100));
+    root.toggleAttribute("data-see-through", opacity < SEE_THROUGH_BELOW);
   }, [opacity]);
 }
+
+const SEE_THROUGH_BELOW = 70;
 
 function useShortcuts() {
   useEffect(() => {

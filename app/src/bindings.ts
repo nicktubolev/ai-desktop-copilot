@@ -65,7 +65,7 @@ export const DOCUMENT_EXTENSIONS = ["txt","md","markdown","json","yaml","yml","t
 
 export const MAX_VOCABULARY_CHARS = 400 as const;
 
-export const MIN_WINDOW_OPACITY = 30 as const;
+export const MIN_WINDOW_OPACITY = 10 as const;
 
 export const PROVIDER_KINDS = ["codex","claude","fixture"] as const;
 

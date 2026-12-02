@@ -19,6 +19,7 @@ import type {
   TurnAttempt,
   TurnEvent,
 } from "../bindings";
+import { MIN_WINDOW_OPACITY } from "../bindings";
 import { useChat } from "../chat-store";
 import { useView } from "../view-store";
 
@@ -370,7 +371,7 @@ const handlers: Record<string, (args: Args) => unknown> = {
     // The backend parses accelerators, so `KeyN` and `N` are the same key.
     const accelerators = next.shortcuts.map((s) => s.accelerator.replace(/\b(Key|Digit)(?=\w$)/, ""));
     if (new Set(accelerators).size !== accelerators.length) fail("A shortcut is used for two actions");
-    next.windowOpacity = Math.min(100, Math.max(30, next.windowOpacity));
+    next.windowOpacity = Math.min(100, Math.max(MIN_WINDOW_OPACITY, next.windowOpacity));
     db.settings = next;
     void emit("settings", next);
     return next;
