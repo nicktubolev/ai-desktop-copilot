@@ -1,4 +1,5 @@
 //! Contract tests against a scripted fake app-server speaking the same line protocol.
+use crate::provider::ResponseEffort;
 use std::sync::Arc;
 
 use serde_json::{json, Value};
@@ -13,7 +14,7 @@ use super::*;
 const THREAD: &str = "thread-1";
 
 fn input<'a>(model: Option<&'a str>, prompt: &'a str, client_message_id: &'a str) -> TurnInput<'a> {
-    TurnInput { model, prompt, images: &[], client_message_id, new_session: false }
+    TurnInput { effort: ResponseEffort::Low, model, prompt, images: &[], client_message_id, new_session: false }
 }
 const TURN: &str = "turn-1";
 
@@ -273,7 +274,7 @@ async fn live_codex_reads_a_screenshot() {
     let thread = connection.ensure_thread(None, None).await.unwrap();
     let images = [fixture];
     let mut reply = String::new();
-    let input = TurnInput { model: None, prompt: "What code is in the image? Reply with the code only.", images: &images, client_message_id: "live-image", new_session: false };
+    let input = TurnInput { effort: ResponseEffort::Low, model: None, prompt: "What code is in the image? Reply with the code only.", images: &images, client_message_id: "live-image", new_session: false };
     let outcome = connection.run_turn(&thread, input, |d| reply.push_str(d), &CancellationToken::new()).await;
     println!("LIVE_THREAD_ID {thread}");
     assert_eq!(outcome, Ok(ProviderOutcome::Completed));

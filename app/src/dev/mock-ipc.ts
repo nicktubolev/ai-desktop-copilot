@@ -56,6 +56,7 @@ const defaultSettings: Settings = {
   recordingSource: "both",
   transcriptionLanguage: "auto",
   speechModel: "base",
+  responseEffort: "low",
   transcriptionVocabulary: "",
   autoSubmitTranscripts: true,
   recordingCapSeconds: 300,

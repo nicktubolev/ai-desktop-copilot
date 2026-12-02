@@ -1,4 +1,4 @@
-import type { ProviderKind, RecordingSource, SpeechModel, Theme, TranscriptionLanguage } from "./bindings";
+import type { ProviderKind, RecordingSource, ResponseEffort, SpeechModel, Theme, TranscriptionLanguage } from "./bindings";
 
 export const providerLabel: Record<ProviderKind, string> = {
   codex: "Codex",
@@ -22,3 +22,9 @@ export const speechModelLabel: Record<SpeechModel, string> = {
 };
 
 export const themeLabel: Record<Theme, string> = { system: "Match macOS", light: "Light", dark: "Dark" };
+
+export const effortLabel: Record<ResponseEffort, string> = {
+  low: "Fast",
+  medium: "Balanced",
+  high: "Thorough (slowest)",
+};

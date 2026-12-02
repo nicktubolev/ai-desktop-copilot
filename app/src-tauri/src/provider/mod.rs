@@ -55,8 +55,31 @@ impl Delivery {
     }
 }
 
+/// How long the model may think before answering; lower answers sooner.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub enum ResponseEffort {
+    Low,
+    Medium,
+    High,
+}
+
+impl ResponseEffort {
+    pub const ALL: [Self; 3] = [Self::Low, Self::Medium, Self::High];
+
+    /// The level name both Codex and Claude Code accept.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Low => "low",
+            Self::Medium => "medium",
+            Self::High => "high",
+        }
+    }
+}
+
 pub struct TurnInput<'a> {
     pub model: Option<&'a str>,
+    pub effort: ResponseEffort,
     pub prompt: &'a str,
     /// Local image files sent with the prompt.
     pub images: &'a [String],

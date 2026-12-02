@@ -139,6 +139,7 @@ impl Connection {
             "input": items,
             "clientUserMessageId": input.client_message_id,
             "model": input.model,
+            "effort": input.effort.as_str(),
         });
         let turn_id = match self.rpc.request("turn/start", params).await {
             Ok(started) => started.pointer("/turn/id").and_then(Value::as_str).unwrap_or_default().to_owned(),

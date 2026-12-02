@@ -4,6 +4,7 @@ use tauri_specta::Event;
 
 use crate::{
     error::{AppError, AppResult},
+    provider::ResponseEffort,
     recording::RecordingSource,
     shortcuts::{self, default_bindings, ShortcutBinding, MAIN_WINDOW},
     speech::{SpeechModel, TranscriptionLanguage, MAX_VOCABULARY_CHARS},
@@ -29,6 +30,7 @@ pub struct Settings {
     pub recording_cap_seconds: u32,
     /// Pins the window above other apps, on every Space and over full-screen apps.
     pub always_on_top: bool,
+    pub response_effort: ResponseEffort,
     pub theme: Theme,
     /// Window background opacity in percent; text and controls stay opaque.
     pub window_opacity: u8,
@@ -62,6 +64,7 @@ impl Default for Settings {
             auto_submit_transcripts: true,
             recording_cap_seconds: 300,
             always_on_top: false,
+            response_effort: ResponseEffort::Low,
             theme: Theme::System,
             window_opacity: 100,
             menu_bar_only: false,

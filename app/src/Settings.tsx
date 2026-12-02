@@ -5,13 +5,14 @@ import {
   MAX_VOCABULARY_CHARS,
   MIN_WINDOW_OPACITY,
   RECORDING_SOURCES,
+  RESPONSE_EFFORTS,
   SPEECH_MODELS,
   THEMES,
   TRANSCRIPTION_LANGUAGES,
   type ShortcutAction,
   type ShortcutStatus,
 } from "./bindings";
-import { languageLabel, sourceLabel, speechModelLabel, themeLabel } from "./labels";
+import { effortLabel, languageLabel, sourceLabel, speechModelLabel, themeLabel } from "./labels";
 import { useRecording } from "./recording-store";
 import { useSettings } from "./settings-store";
 import { acceleratorFrom, displayAccelerator } from "./shortcut-keys";
@@ -30,6 +31,25 @@ export function SettingsPage() {
           <h1 className="text-xl font-semibold text-zinc-900 dark:text-white">Settings</h1>
           <Pill onClick={() => show("chat")}>Done</Pill>
         </div>
+
+        <Card title="Answers">
+          <Row
+            label="Response speed"
+            hint="How long the model thinks before answering. Fast suits quick questions; Thorough suits hard problems."
+            control={
+              <Select compact aria-label="Response speed" value={settings.responseEffort} onChange={(event) => {
+                const responseEffort = RESPONSE_EFFORTS.find((effort) => effort === event.target.value);
+                if (responseEffort) void update({ responseEffort });
+              }}>
+                {RESPONSE_EFFORTS.map((effort) => (
+                  <option key={effort} value={effort}>
+                    {effortLabel[effort]}
+                  </option>
+                ))}
+              </Select>
+            }
+          />
+        </Card>
 
         <Card title="Screenshots">
           <Row

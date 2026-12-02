@@ -71,6 +71,8 @@ export const PROVIDER_KINDS = ["codex","claude","fixture"] as const;
 
 export const RECORDING_SOURCES = ["both","system","microphone"] as const;
 
+export const RESPONSE_EFFORTS = ["low","medium","high"] as const;
+
 export const SPEECH_MODELS = ["tiny","base","small","medium","largeTurbo"] as const;
 
 export const THEMES = ["system","light","dark"] as const;
@@ -218,6 +220,9 @@ export type RecordingStatus = {
 	level: number | null,
 };
 
+/**  How long the model may think before answering; lower answers sooner. */
+export type ResponseEffort = "low" | "medium" | "high";
+
 export type Role = "user" | "assistant";
 
 export type Settings = {
@@ -237,6 +242,7 @@ export type Settings = {
 	recordingCapSeconds: number,
 	/**  Pins the window above other apps, on every Space and over full-screen apps. */
 	alwaysOnTop: boolean,
+	responseEffort: ResponseEffort,
 	theme: Theme,
 	/**  Window background opacity in percent; text and controls stay opaque. */
 	windowOpacity: number,

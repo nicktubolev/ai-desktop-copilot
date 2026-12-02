@@ -91,6 +91,7 @@ impl ClaudeProvider {
             .args(["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--include-partial-messages"])
             .args(["--tools", "", "--strict-mcp-config", "--setting-sources", "", "--disable-slash-commands"])
             .args(["--permission-mode", "default", "--system-prompt", SYSTEM_PROMPT])
+            .args(["--effort", input.effort.as_str()])
             .args([if input.new_session { "--session-id" } else { "--resume" }, session_id]);
         if let Some(model) = input.model {
             command.args(["--model", model]);

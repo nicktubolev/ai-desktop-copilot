@@ -70,6 +70,7 @@ fn specta_builder() -> Builder<tauri::Wry> {
         .constant("RECORDING_SOURCES", recording::RecordingSource::ALL)
         .constant("TRANSCRIPTION_LANGUAGES", speech::TranscriptionLanguage::ALL)
         .constant("THEMES", settings::Theme::ALL)
+        .constant("RESPONSE_EFFORTS", provider::ResponseEffort::ALL)
         .constant("SPEECH_MODELS", speech::SpeechModel::ALL)
         .constant("MAX_VOCABULARY_CHARS", speech::MAX_VOCABULARY_CHARS)
         .constant("MIN_WINDOW_OPACITY", settings::MIN_WINDOW_OPACITY)

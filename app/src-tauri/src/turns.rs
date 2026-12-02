@@ -165,8 +165,10 @@ impl Turns {
             .filter(|attachment| attachment.kind == AttachmentKind::Screenshot)
             .map(|attachment| attachment.path)
             .collect();
+        let effort = self.store.settings().await.map_err(stored)?.response_effort;
         let input = TurnInput {
             model,
+            effort,
             prompt: &prompt,
             images: &images,
             client_message_id: &user_message.id,

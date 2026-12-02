@@ -1,4 +1,5 @@
 //! Contract tests against a shell script that prints scripted stream-json, standing in for `claude`.
+use crate::provider::ResponseEffort;
 use std::os::unix::fs::PermissionsExt;
 
 use super::*;
@@ -46,7 +47,7 @@ impl Drop for Fake {
 }
 
 fn input(new_session: bool) -> TurnInput<'static> {
-    TurnInput { model: Some("haiku"), prompt: "hello", images: &[], client_message_id: "m1", new_session }
+    TurnInput { effort: ResponseEffort::Low, model: Some("haiku"), prompt: "hello", images: &[], client_message_id: "m1", new_session }
 }
 
 fn echo(lines: &[&str]) -> String {
@@ -115,11 +116,11 @@ async fn live_claude_new_session_then_resume() {
     let claude = ClaudeProvider::new(workspace.clone());
     let session = uuid::Uuid::now_v7().to_string();
     let (first_id, second_id) = (uuid::Uuid::now_v7().to_string(), uuid::Uuid::now_v7().to_string());
-    let first = TurnInput { model: Some("haiku"), prompt: "Remember the synthetic word OPAL-MANTIS-27. Reply only OK.", images: &[], client_message_id: &first_id, new_session: true };
+    let first = TurnInput { effort: ResponseEffort::Low, model: Some("haiku"), prompt: "Remember the synthetic word OPAL-MANTIS-27. Reply only OK.", images: &[], client_message_id: &first_id, new_session: true };
     assert_eq!(claude.run_turn(&session, first, |_| {}, &CancellationToken::new()).await, Ok(ProviderOutcome::Completed));
 
     let mut reply = String::new();
-    let second = TurnInput { model: Some("haiku"), prompt: "What was the synthetic word? Reply with it only.", images: &[], client_message_id: &second_id, new_session: false };
+    let second = TurnInput { effort: ResponseEffort::Low, model: Some("haiku"), prompt: "What was the synthetic word? Reply with it only.", images: &[], client_message_id: &second_id, new_session: false };
     let outcome = claude.run_turn(&session, second, |d| reply.push_str(d), &CancellationToken::new()).await;
     println!("LIVE_CLAUDE_WORKSPACE {}", workspace.canonicalize().unwrap().display());
     assert_eq!(outcome, Ok(ProviderOutcome::Completed));
@@ -229,7 +230,7 @@ async fn live_claude_cli_session_is_listed_and_continued_from_its_own_folder() {
 
     let client_id = uuid::Uuid::now_v7().to_string();
     let mut reply = String::new();
-    let input = TurnInput { model: Some("haiku"), prompt: "What was the synthetic word? Reply with it only.", images: &[], client_message_id: &client_id, new_session: false };
+    let input = TurnInput { effort: ResponseEffort::Low, model: Some("haiku"), prompt: "What was the synthetic word? Reply with it only.", images: &[], client_message_id: &client_id, new_session: false };
     let outcome = app.run_turn(&session, input, |d| reply.push_str(d), &CancellationToken::new()).await;
     assert_eq!(outcome, Ok(ProviderOutcome::Completed));
     assert!(reply.contains("LIME-ORCA-58"), "reply was {reply:?}");
