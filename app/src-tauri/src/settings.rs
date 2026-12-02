@@ -57,7 +57,7 @@ impl Default for Settings {
             recording_source: RecordingSource::Both,
             space_to_record: false,
             transcription_language: TranscriptionLanguage::Auto,
-            speech_model: SpeechModel::Base,
+            speech_model: SpeechModel::LargeTurbo,
             transcription_vocabulary: String::new(),
             auto_submit_transcripts: true,
             recording_cap_seconds: 300,
