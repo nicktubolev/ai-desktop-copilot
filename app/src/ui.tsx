@@ -151,7 +151,7 @@ type BannerProps = { tone: keyof typeof bannerTone; children: ReactNode; actions
 export function Banner({ tone, children, actions, onDismiss }: BannerProps) {
   const { icon: Icon, className } = bannerTone[tone];
   return (
-    <div className={cx("mx-3 mb-2 flex items-start gap-2.5 rounded-xl border px-3 py-2 text-[13px] backdrop-blur-md", className)}>
+    <div className={cx("mx-3 mb-2 flex items-start gap-2.5 rounded-xl border px-3 py-2 text-[13px] backdrop-blur-md see-through:bg-white/90 dark:see-through:bg-zinc-900/90", className)}>
       <Icon size={16} className="mt-0.5 shrink-0 opacity-80" />
       <div className="min-w-0 flex-1 leading-snug">
         {children}

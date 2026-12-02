@@ -23,13 +23,5 @@ body {
   font-family: ui-sans-serif, system-ui, sans-serif;
 }
 
-/* With little tint and blur left, a soft halo keeps text readable over whatever is behind the window. */
-:root[data-see-through] body {
-  text-shadow: 0 0 4px rgb(255 255 255 / 0.9), 0 0 1px rgb(255 255 255 / 0.9);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root[data-see-through] body {
-    text-shadow: 0 0 4px rgb(0 0 0 / 0.9), 0 0 1px rgb(0 0 0 / 0.9);
-  }
-}
+/* Set while little tint and blur are left: text sits on its own backing to stay readable over whatever shows through. */
+@custom-variant see-through (&:where([data-see-through], [data-see-through] *));

@@ -15,7 +15,7 @@ Version 0.2.0 · macOS 26 · Apple silicon · personal use, not distributed.
 
 ## Requirements
 
-- `codex` CLI 0.169.x, signed in (`codex login`), and/or Claude Code (`claude`), signed in
+- `codex` CLI 0.169.x or 0.171.x, signed in (`codex login`), and/or Claude Code (`claude`), signed in
 - whisper.cpp: `brew install whisper-cpp`; the app downloads and verifies its speech model
 - To build: Rust (rustup), pnpm, Xcode Command Line Tools
 

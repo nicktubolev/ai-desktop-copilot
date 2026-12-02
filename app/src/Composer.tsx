@@ -59,7 +59,7 @@ export function Composer() {
 
   return (
     <div className="px-3 pb-3">
-      <div className="mx-auto max-w-3xl overflow-hidden rounded-[22px] border border-black/10 bg-white/70 shadow-xl shadow-black/10 backdrop-blur-xl dark:border-white/10 dark:bg-zinc-900/60 dark:shadow-black/40">
+      <div className="mx-auto max-w-3xl overflow-hidden rounded-[22px] border border-black/10 bg-white/70 shadow-xl shadow-black/10 backdrop-blur-xl dark:border-white/10 dark:bg-zinc-900/60 dark:shadow-black/40 see-through:bg-white/95 dark:see-through:bg-zinc-900/95">
         <RecordingStrip />
         {drafts.length > 0 && (
           <div className="px-3 pt-3">
@@ -94,7 +94,7 @@ export function Composer() {
           )}
         </div>
       </div>
-      <div className="mx-auto mt-1.5 flex max-w-3xl justify-center gap-3 text-[11px] text-zinc-500">
+      <div className="mx-auto mt-1.5 flex max-w-3xl justify-center gap-3 text-[11px] text-zinc-500 see-through:hidden">
         <span>
           <Kbd>Enter</Kbd> send
         </span>

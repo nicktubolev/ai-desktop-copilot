@@ -20,10 +20,11 @@ pub enum SpeechModel {
     Base,
     Small,
     Medium,
+    LargeTurbo,
 }
 
 impl SpeechModel {
-    pub const ALL: [Self; 4] = [Self::Tiny, Self::Base, Self::Small, Self::Medium];
+    pub const ALL: [Self; 5] = [Self::Tiny, Self::Base, Self::Small, Self::Medium, Self::LargeTurbo];
 
     fn file(self) -> &'static str {
         match self {
@@ -31,6 +32,7 @@ impl SpeechModel {
             Self::Base => "ggml-base.bin",
             Self::Small => "ggml-small.bin",
             Self::Medium => "ggml-medium.bin",
+            Self::LargeTurbo => "ggml-large-v3-turbo-q8_0.bin",
         }
     }
 
@@ -40,6 +42,7 @@ impl SpeechModel {
             Self::Base => 147_951_465,
             Self::Small => 487_601_967,
             Self::Medium => 1_533_763_059,
+            Self::LargeTurbo => 874_188_075,
         }
     }
 
@@ -49,6 +52,7 @@ impl SpeechModel {
             Self::Base => "60ed5bc3dd14eea856493d334349b405782ddcaf0028d4b5df4088345fba2efe",
             Self::Small => "1be3a9b2063867b937e64e2ec7483364a79917e157fa98c5d94b5c1fffea987b",
             Self::Medium => "6c14d5adee5f86394037b4e4e8b59f1673b6cee10e3cf0b11bbdbee79c156208",
+            Self::LargeTurbo => "317eb69c11673c9de1e1f0d459b253999804ec71ac4c23c17ecf5fbe24e259a1",
         }
     }
 

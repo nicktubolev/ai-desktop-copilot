@@ -22,7 +22,7 @@ export function Sidebar() {
   const show = useView((s) => s.show);
 
   return (
-    <aside className="flex w-60 shrink-0 flex-col border-r border-black/5 bg-white/30 dark:border-white/5 dark:bg-black/20">
+    <aside className="flex w-60 shrink-0 flex-col border-r border-black/5 bg-white/30 dark:border-white/5 dark:bg-black/20 see-through:bg-white/90 dark:see-through:bg-zinc-900/90">
       <div data-tauri-drag-region className="h-11 shrink-0" />
       <div className="space-y-2 px-3">
         <button

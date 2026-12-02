@@ -20,8 +20,8 @@ use super::{
 };
 use crate::model::{ProviderModel, ProviderSession};
 
-/// Lockdown flags were verified against this release line only; other versions are refused until re-probed.
-const VERIFIED_VERSION_PREFIX: &str = "codex-cli 0.169.";
+/// Lockdown flags were verified against these release lines only; other versions are refused until re-probed.
+const VERIFIED_VERSION_PREFIXES: &[&str] = &["codex-cli 0.169.", "codex-cli 0.171."];
 
 const DISABLED_FEATURES: &[&str] = &[
     "shell_tool",
@@ -31,13 +31,18 @@ const DISABLED_FEATURES: &[&str] = &[
     "hooks",
     "computer_use",
     "browser_use",
+    "browser_use_external",
+    "browser_use_full_cdp_access",
     "in_app_browser",
     "goals",
     "skill_search",
     "tool_suggest",
     "sleep_tool",
     "code_mode_host",
+    "code_mode_host_grpc",
+    "in_app_local_automation",
     "multi_agent",
+    "multi_agent_v2",
     "image_generation",
     "view_image",
 ];
@@ -329,7 +334,7 @@ pub async fn connect(workspace: PathBuf) -> Result<Connection, ProviderError> {
         .await
         .map_err(|e| ProviderError::Failed(format!("could not run Codex: {e}")))?;
     let version = String::from_utf8_lossy(&version.stdout).trim().to_owned();
-    if !version.starts_with(VERIFIED_VERSION_PREFIX) {
+    if !VERIFIED_VERSION_PREFIXES.iter().any(|prefix| version.starts_with(prefix)) {
         return Err(ProviderError::Failed(format!(
             "Codex version `{version}` is not verified for this app's tool lockdown"
         )));

@@ -18,6 +18,7 @@ export const speechModelLabel: Record<SpeechModel, string> = {
   base: "Base (fast)",
   small: "Small",
   medium: "Medium (accurate, slower)",
+  largeTurbo: "Large v3 Turbo (most accurate)",
 };
 
 export const themeLabel: Record<Theme, string> = { system: "Match macOS", light: "Light", dark: "Dark" };

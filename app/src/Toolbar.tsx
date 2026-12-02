@@ -21,7 +21,7 @@ export function Toolbar() {
   const update = useSettings((s) => s.update);
 
   return (
-    <header data-tauri-drag-region className={cx("flex h-11 shrink-0 items-center gap-1.5 pr-2.5", sidebarOpen ? "pl-2" : "pl-[78px]")}>
+    <header data-tauri-drag-region className={cx("flex h-11 shrink-0 items-center gap-1.5 pr-2.5 see-through:bg-white/85 dark:see-through:bg-zinc-900/85", sidebarOpen ? "pl-2" : "pl-[78px]")}>
       <IconButton icon={PanelLeft} label={sidebarOpen ? "Hide sidebar" : "Show sidebar"} size="sm" onClick={toggleSidebar} />
       <div data-tauri-drag-region className="flex min-w-0 flex-1 items-center gap-2 px-1">
         {detail && view === "chat" && (

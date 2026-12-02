@@ -71,7 +71,7 @@ export const PROVIDER_KINDS = ["codex","claude","fixture"] as const;
 
 export const RECORDING_SOURCES = ["both","system","microphone"] as const;
 
-export const SPEECH_MODELS = ["tiny","base","small","medium"] as const;
+export const SPEECH_MODELS = ["tiny","base","small","medium","largeTurbo"] as const;
 
 export const THEMES = ["system","light","dark"] as const;
 
@@ -265,7 +265,7 @@ export type ShortcutTriggered = {
 };
 
 /**  Whisper model, each downloaded explicitly and checked against its published size and SHA-256. */
-export type SpeechModel = "tiny" | "base" | "small" | "medium";
+export type SpeechModel = "tiny" | "base" | "small" | "medium" | "largeTurbo";
 
 export type SpeechStatus = {
 	whisperInstalled: boolean,

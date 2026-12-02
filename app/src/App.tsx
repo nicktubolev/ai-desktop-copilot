@@ -52,7 +52,7 @@ function useStartup() {
   }, []);
 }
 
-/** The backend fades the native blur; this fades the page's tint and keeps text legible over what shows through. */
+/** The backend fades the native blur; this fades the page's tint. */
 function useWindowOpacity() {
   const opacity = useSettings((s) => s.settings?.windowOpacity ?? 100);
   useEffect(() => {

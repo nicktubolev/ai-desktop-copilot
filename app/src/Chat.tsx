@@ -167,7 +167,7 @@ function MessageView({ message, attempt, attachments, cli }: MessageViewProps) {
 }
 
 function Meta({ children }: { children: ReactNode }) {
-  return <div className="max-w-[80%] truncate text-[11px] text-zinc-500">{children}</div>;
+  return <div className="max-w-[80%] truncate rounded-md text-[11px] text-zinc-500 see-through:bg-white/80 see-through:px-1.5 dark:see-through:bg-zinc-900/80">{children}</div>;
 }
 
 function Answer({ content, streaming }: { content: string; streaming?: boolean }) {
@@ -182,6 +182,7 @@ function Answer({ content, streaming }: { content: string; streaming?: boolean }
       <div
         className={cx(
           "prose prose-zinc max-w-none text-[15px] leading-relaxed dark:prose-invert",
+          "see-through:rounded-2xl see-through:bg-white/90 see-through:px-4 see-through:py-3 see-through:shadow-lg see-through:shadow-black/10 dark:see-through:bg-zinc-900/90",
           "prose-code:rounded prose-code:bg-black/5 prose-code:px-1 prose-code:py-0.5 prose-code:font-normal prose-code:before:content-none prose-code:after:content-none dark:prose-code:bg-white/10",
           "prose-pre:rounded-xl prose-pre:border prose-pre:border-white/10 prose-pre:bg-zinc-950/85 prose-pre:text-[13px] [&_pre_code]:bg-transparent [&_pre_code]:p-0",
           "prose-headings:font-semibold prose-a:text-blue-600 dark:prose-a:text-blue-300",
