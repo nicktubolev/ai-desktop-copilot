@@ -25,7 +25,7 @@ Version 0.2.0 · macOS 26 · Apple silicon · personal use, not distributed.
 cd app
 pnpm install
 pnpm tauri build          # signs with the local identity in tauri.conf.json
-ditto "src-tauri/target/release/bundle/macos/AI Desktop Copilot.app" "/Applications/AI Desktop Copilot.app"
+ditto "src-tauri/target.noindex/release/bundle/macos/AI Desktop Copilot.app" "/Applications/AI Desktop Copilot.app"
 ```
 
 Builds are signed with a self-signed "AI Desktop Copilot Local Signing" identity from the login keychain, so macOS permissions survive rebuilds. On another Mac, create an equivalent identity or remove `bundle.macOS.signingIdentity` from `app/src-tauri/tauri.conf.json`. In that case permissions reset with every build.
