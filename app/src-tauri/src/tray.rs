@@ -6,10 +6,11 @@ use tauri::{
 };
 use tauri_specta::Event;
 
-use crate::shortcuts::{show_main_window, ShortcutAction, ShortcutTriggered};
+use crate::shortcuts::{show_main_window, toggle_setting, ShortcutAction, ShortcutTriggered};
 
 const SHOW: &str = "show";
 const NEW_CONVERSATION: &str = "new-conversation";
+const CLICK_THROUGH: &str = "click-through";
 
 pub fn install(app: &AppHandle) -> tauri::Result<()> {
     let menu = Menu::with_items(
@@ -17,6 +18,7 @@ pub fn install(app: &AppHandle) -> tauri::Result<()> {
         &[
             &MenuItem::with_id(app, SHOW, "Show AI Desktop Copilot", true, None::<&str>)?,
             &MenuItem::with_id(app, NEW_CONVERSATION, "New conversation", true, None::<&str>)?,
+            &MenuItem::with_id(app, CLICK_THROUGH, "Turn click-through on or off", true, None::<&str>)?,
             &PredefinedMenuItem::separator(app)?,
             &PredefinedMenuItem::quit(app, Some("Quit AI Desktop Copilot"))?,
         ],
@@ -28,6 +30,7 @@ pub fn install(app: &AppHandle) -> tauri::Result<()> {
                 show_main_window(app);
                 let _ = ShortcutTriggered { action: ShortcutAction::NewConversation }.emit(app);
             }
+            CLICK_THROUGH => toggle_setting(app, |s| &mut s.click_through),
             _ => {}
         }
     });

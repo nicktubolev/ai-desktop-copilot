@@ -242,6 +242,8 @@ export type Settings = {
 	recordingCapSeconds: number,
 	/**  Pins the window above other apps, on every Space and over full-screen apps. */
 	alwaysOnTop: boolean,
+	/**  Clicks and scrolling pass through the window to the app underneath; only the shortcut or the menu bar turns it off. */
+	clickThrough: boolean,
 	responseEffort: ResponseEffort,
 	theme: Theme,
 	/**  Window background opacity in percent; text and controls stay opaque. */
@@ -251,7 +253,7 @@ export type Settings = {
 	shortcuts: ShortcutBinding[],
 };
 
-export type ShortcutAction = "captureScreen" | "toggleRecording" | "toggleScreenShareHiding" | "newConversation" | "cancelTurn";
+export type ShortcutAction = "captureScreen" | "toggleRecording" | "toggleScreenShareHiding" | "toggleClickThrough" | "newConversation" | "cancelTurn";
 
 export type ShortcutBinding = {
 	action: ShortcutAction,

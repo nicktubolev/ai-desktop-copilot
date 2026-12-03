@@ -17,15 +17,17 @@ pub enum ShortcutAction {
     CaptureScreen,
     ToggleRecording,
     ToggleScreenShareHiding,
+    ToggleClickThrough,
     NewConversation,
     CancelTurn,
 }
 
 impl ShortcutAction {
-    const DEFAULTS: [(Self, &'static str); 5] = [
+    const DEFAULTS: [(Self, &'static str); 6] = [
         (Self::CaptureScreen, "CommandOrControl+Shift+S"),
         (Self::ToggleRecording, "CommandOrControl+Shift+Space"),
         (Self::ToggleScreenShareHiding, "CommandOrControl+Shift+H"),
+        (Self::ToggleClickThrough, "CommandOrControl+Shift+U"),
         (Self::NewConversation, "CommandOrControl+Shift+N"),
         (Self::CancelTurn, "CommandOrControl+Shift+X"),
     ];
@@ -200,14 +202,8 @@ fn release(app: &AppHandle, key: &str) {
 
 fn perform(app: &AppHandle, action: ShortcutAction) {
     match action {
-        ShortcutAction::ToggleScreenShareHiding => {
-            let app = app.clone();
-            tauri::async_runtime::spawn(async move {
-                if let Err(error) = settings::toggle_screen_share_hiding(&app).await {
-                    eprintln!("could not toggle screen-share hiding: {error}");
-                }
-            });
-        }
+        ShortcutAction::ToggleScreenShareHiding => toggle_setting(app, |s| &mut s.hide_from_screen_sharing),
+        ShortcutAction::ToggleClickThrough => toggle_setting(app, |s| &mut s.click_through),
         ShortcutAction::CaptureScreen | ShortcutAction::ToggleRecording => {
             let _ = ShortcutTriggered { action }.emit(app);
         }
@@ -216,6 +212,15 @@ fn perform(app: &AppHandle, action: ShortcutAction) {
             let _ = ShortcutTriggered { action }.emit(app);
         }
     }
+}
+
+pub fn toggle_setting(app: &AppHandle, flag: fn(&mut settings::Settings) -> &mut bool) {
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        if let Err(error) = settings::toggle(&app, flag).await {
+            eprintln!("could not change the setting: {error}");
+        }
+    });
 }
 
 /// Brings the window back from any hidden state: window hidden, app hidden, or minimized.

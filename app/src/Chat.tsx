@@ -1,5 +1,6 @@
 import { convertFileSrc } from "@tauri-apps/api/core";
-import { Camera, Check, Copy, EyeOff, FileText, Folder, Mic, RefreshCw, Sparkles, X } from "lucide-react";
+import { Camera, Check, Copy, EyeOff, FileText, Folder, Mic, MousePointerClick, RefreshCw, Sparkles, X } from "lucide-react";
+import { displayAccelerator } from "./shortcut-keys";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -254,6 +255,8 @@ export function AttachmentList({ attachments, align, onRemove }: AttachmentListP
 
 export function StatusBanners() {
   const hidden = useSettings((s) => s.settings?.hideFromScreenSharing);
+  const clickThrough = useSettings((s) => s.settings?.clickThrough);
+  const clickThroughKey = useSettings((s) => s.settings?.shortcuts.find((binding) => binding.action === "toggleClickThrough")?.accelerator);
   const error = useChat((s) => s.error);
   const dismissError = useChat((s) => s.dismissError);
   return (
@@ -261,6 +264,11 @@ export function StatusBanners() {
       {hidden && (
         <div className="mx-auto mb-1 flex items-center gap-1.5 rounded-full border border-amber-500/30 bg-amber-500/10 px-2.5 py-0.5 text-[11px] font-medium text-amber-800 dark:text-amber-200">
           <EyeOff size={12} /> Hidden from screen sharing · not guaranteed for every app
+        </div>
+      )}
+      {clickThrough && (
+        <div className="mx-auto mb-1 flex items-center gap-1.5 rounded-full border border-blue-500/30 bg-blue-500/10 px-2.5 py-0.5 text-[11px] font-medium text-blue-800 dark:text-blue-200">
+          <MousePointerClick size={12} /> Click-through on{clickThroughKey ? ` · ${displayAccelerator(clickThroughKey)} to turn off` : ""}
         </div>
       )}
       {error && (

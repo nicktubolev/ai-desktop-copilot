@@ -30,6 +30,8 @@ pub struct Settings {
     pub recording_cap_seconds: u32,
     /// Pins the window above other apps, on every Space and over full-screen apps.
     pub always_on_top: bool,
+    /// Clicks and scrolling pass through the window to the app underneath; only the shortcut or the menu bar turns it off.
+    pub click_through: bool,
     pub response_effort: ResponseEffort,
     pub theme: Theme,
     /// Window background opacity in percent; text and controls stay opaque.
@@ -64,6 +66,7 @@ impl Default for Settings {
             auto_submit_transcripts: true,
             recording_cap_seconds: 300,
             always_on_top: true,
+            click_through: false,
             response_effort: ResponseEffort::Low,
             theme: Theme::System,
             window_opacity: 10,
@@ -102,6 +105,7 @@ pub fn apply_dock_visibility(app: &AppHandle, menu_bar_only: bool) {
 pub fn apply(app: &AppHandle, settings: &Settings) {
     if let Some(window) = app.get_webview_window(MAIN_WINDOW) {
         let _ = window.set_content_protected(settings.hide_from_screen_sharing);
+        let _ = window.set_ignore_cursor_events(settings.click_through);
         apply_native(&window, settings.always_on_top, settings.window_opacity);
         // The webview's prefers-color-scheme follows the window appearance, so this themes the UI too.
         let _ = window.set_theme(match settings.theme {
@@ -114,10 +118,12 @@ pub fn apply(app: &AppHandle, settings: &Settings) {
 
 static SAVE_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
-pub async fn toggle_screen_share_hiding(app: &AppHandle) -> AppResult<Settings> {
+/// Flips one on/off setting from outside the window (a shortcut or the menu bar).
+pub async fn toggle(app: &AppHandle, flag: fn(&mut Settings) -> &mut bool) -> AppResult<Settings> {
     let _guard = SAVE_LOCK.lock().await;
     let mut settings = app.state::<Turns>().store().settings().await?;
-    settings.hide_from_screen_sharing = !settings.hide_from_screen_sharing;
+    let value = flag(&mut settings);
+    *value = !*value;
     save(app, settings).await
 }
 

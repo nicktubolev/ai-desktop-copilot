@@ -114,6 +114,11 @@ export function SettingsPage() {
             control={<Switch label="Pin window" checked={settings.alwaysOnTop} onChange={(alwaysOnTop) => void update({ alwaysOnTop })} />}
           />
           <Row
+            label="Click-through"
+            hint="Clicks and scrolling go to the app underneath while this window stays visible. Turn it off with its shortcut or from the menu bar icon."
+            control={<Switch label="Click-through" checked={settings.clickThrough} onChange={(clickThrough) => void update({ clickThrough })} />}
+          />
+          <Row
             label="Hide from screen sharing"
             hint="⌘⇧H. Some sharing and recording apps may still show this window."
             control={<Switch label="Hide from screen sharing" checked={settings.hideFromScreenSharing} onChange={(hideFromScreenSharing) => void update({ hideFromScreenSharing })} />}
@@ -213,6 +218,7 @@ const actionLabel: Record<ShortcutAction, string> = {
   captureScreen: "Ask about the screen",
   toggleRecording: "Start or stop recording",
   toggleScreenShareHiding: "Hide from screen sharing",
+  toggleClickThrough: "Click-through",
   newConversation: "New conversation",
   cancelTurn: "Cancel",
 };
