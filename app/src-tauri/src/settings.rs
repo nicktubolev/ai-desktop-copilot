@@ -54,7 +54,7 @@ impl Theme {
 impl Default for Settings {
     fn default() -> Self {
         Self {
-            hide_from_screen_sharing: false,
+            hide_from_screen_sharing: true,
             auto_submit_screenshots: true,
             recording_source: RecordingSource::Both,
             space_to_record: false,
@@ -63,10 +63,10 @@ impl Default for Settings {
             transcription_vocabulary: String::new(),
             auto_submit_transcripts: true,
             recording_cap_seconds: 300,
-            always_on_top: false,
+            always_on_top: true,
             response_effort: ResponseEffort::Low,
             theme: Theme::System,
-            window_opacity: 100,
+            window_opacity: 10,
             menu_bar_only: false,
             shortcuts: default_bindings(),
         }

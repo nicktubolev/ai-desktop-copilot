@@ -14,7 +14,7 @@ function reason(error: unknown): string {
 
 /** Saves run one at a time, so fast changes (such as dragging a slider) cannot race each other. */
 let queue: Promise<unknown> = Promise.resolve();
-let latestSave = 0;
+let unsaved: Partial<Settings> = {};
 let savesInFlight = 0;
 
 export const useSettings = create<SettingsState>()((set, get) => ({
@@ -25,17 +25,21 @@ export const useSettings = create<SettingsState>()((set, get) => ({
   update: (patch) => {
     const current = get().settings;
     if (!current) return Promise.resolve(null);
-    // Shown at once; the save sends whatever is newest when its turn comes.
+    // Shown at once; the save sends every change made since the last one.
     set({ settings: { ...current, ...patch } });
-    const save = ++latestSave;
+    unsaved = { ...unsaved, ...patch };
     savesInFlight++;
     const saved = queue.then(async () => {
       try {
-        const newest = get().settings;
-        if (!newest) return null;
-        const stored = await commands.updateSettings(newest);
-        // The backend may normalize values (defaults, clamping); only the last save's answer is current.
-        if (save === latestSave) set({ settings: stored });
+        const changes = unsaved;
+        unsaved = {};
+        if (Object.keys(changes).length === 0) return null;
+        // Only the changed fields are applied, onto what is stored now, so a stale copy here never overwrites newer values.
+        const stored = await commands.getSettings();
+        const result = await commands.updateSettings({ ...stored, ...changes });
+        // The backend may normalize values (defaults, clamping); newer changes still waiting to be saved stay shown.
+        const newerChanges = Object.keys(unsaved).length > 0;
+        if (!newerChanges) set({ settings: result });
         return null;
       } catch (error) {
         set({ settings: await commands.getSettings() });

@@ -329,4 +329,14 @@ test.describe("regressions", () => {
     await page.waitForTimeout(300);
     await expect(page.getByText("40%")).toBeVisible();
   });
+
+  test("changing one setting keeps values stored since the window loaded", async ({ page }) => {
+    await open(page, "view=settings");
+    await page.evaluate(() => {
+      window.__mock.db.settings.speechModel = "largeTurbo";
+    });
+    await page.getByRole("slider", { name: "Background opacity" }).fill("50");
+    await expect.poll(() => page.evaluate(() => window.__mock.db.settings.windowOpacity)).toBe(50);
+    expect(await page.evaluate(() => window.__mock.db.settings.speechModel)).toBe("largeTurbo");
+  });
 });

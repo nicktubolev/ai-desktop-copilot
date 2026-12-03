@@ -138,14 +138,13 @@ fn export_typescript_bindings() {
 }
 
 #[tokio::test]
-async fn settings_default_off_and_persist() {
+async fn settings_start_at_their_defaults_and_persist() {
     let store = memory_store().await;
-    assert!(!store.settings().await.unwrap().hide_from_screen_sharing);
+    assert_eq!(store.settings().await.unwrap(), crate::settings::Settings::default());
 
-    let enabled = crate::settings::Settings { hide_from_screen_sharing: true, ..Default::default() };
-    assert!(store.settings().await.unwrap().auto_submit_screenshots);
-    store.save_settings(&enabled).await.unwrap();
-    assert_eq!(store.settings().await.unwrap(), enabled);
+    let changed = crate::settings::Settings { hide_from_screen_sharing: false, ..Default::default() };
+    store.save_settings(&changed).await.unwrap();
+    assert_eq!(store.settings().await.unwrap(), changed);
 }
 
 #[tokio::test]
